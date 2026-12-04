@@ -7,7 +7,8 @@ Una sola app para controlar todos mis controladores de luces wifi, sin anuncios 
 Hoy uso varias apps y cada una maneja solo algunos controladores.
 
 ## Mis controladores
-SmartLife y Magic Home
+- Controlador 1: Magic Home (control local por red)
+- Controlador 2: SmartLife / Tuya (control local con clave)
 
 ## Qué tiene que poder hacer (versión 1)
 - Prender y apagar cada luz
