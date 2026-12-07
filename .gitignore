@@ -4,3 +4,4 @@ tuya-raw.json
 snapshot.json
 .env
 __pycache__/
+estado_luces.json
