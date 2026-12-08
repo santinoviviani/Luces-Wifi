@@ -200,7 +200,7 @@ class LuzTuya:
 
 
 LUCES = [
-    LuzMagic("Magic Home", MAGIC_IP),
+    LuzMagic("Cama", MAGIC_IP),
     LuzTuya("Velador", "velador", 3.4, blanco=True),
     LuzTuya("Techo", "Smart Music Strip Light", 3.3),
 ]

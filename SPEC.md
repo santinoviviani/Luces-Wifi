@@ -55,17 +55,24 @@ Qué tiene que tener:
 ## Cómo sé que está terminada
 Puedo prender, apagar y cambiar el color de las tres luces desde la ventana, y apagar y prender todas recuperando cómo estaban.
 
-## Versión 3: grupos y mejor diseño
+## Versión 3: grupos y rediseño
+
+Estado al abrir:
+- Al abrir la app, cada luz muestra si está Prendida, Apagada o No responde, y los controles de brillo y modo arrancan con el valor real.
 
 Grupos:
-- Crear un grupo con las luces que yo elija (por ejemplo "Pieza": velador y techo).
-- Una luz puede estar en más de un grupo.
-- Cada grupo tiene sus botones: Prender, Apagar, Color y Brillo, que actúan sobre todas sus luces a la vez.
-- Los grupos se guardan en un archivo y siguen ahí al cerrar la app.
+- Un grupo es un conjunto de luces con un nombre. Una luz puede estar en más de un grupo.
+- Grupo inicial: Pieza (Velador, Techo y Cama).
+- Cada grupo tiene Prender, Apagar, Color y Brillo, que actúan sobre todas sus luces. Si una luz no responde, el grupo sigue con las demás y avisa cuál falló.
+- Se pueden crear, renombrar y borrar grupos desde la app, eligiendo las luces con casillas.
+- Los grupos se guardan en grupos.json (solo nombres de luces, sin claves) y siguen ahí al cerrar la app. grupos.json va en el .gitignore.
 
 Diseño:
-- Tema oscuro, botones más grandes y una tarjeta por grupo y por luz.
-- Se ve de un vistazo qué luces están prendidas.
+- Tema oscuro, con una tarjeta por grupo y una por luz, botones grandes y un indicador de color de prendida, apagada o no responde.
+- Con la librería customtkinter.
+- El código de las luces (luces_lib.py) no cambia de comportamiento.
+
+Fuera por ahora: el foco y el comedero del living, la rueda de colores, escenas y música, horarios.
 
 ## Cómo sé que está terminada (versión 3)
-Puedo crear un grupo con las luces que elijo, prenderlo, apagarlo y cambiarle el color y el brillo de una sola vez, y al cerrar y abrir la app el grupo sigue ahí.
+Puedo crear un grupo, prenderlo, apagarlo y cambiarle color y brillo de una sola vez, cerrar y abrir la app y que el grupo siga ahí, y ver de un vistazo qué luces están prendidas.
