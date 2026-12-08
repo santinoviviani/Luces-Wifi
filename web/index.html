@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="es">
+<!-- PALETA: cambiá data-paleta por "grafito-azul", "grafito-verde" o "calida" (están en web/estilos.css). -->
+<html lang="es" data-paleta="grafito-azul">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,24 +9,29 @@
 </head>
 <body>
   <header class="barra">
-    <div>
-      <h1>Luces WiFi</h1>
-      <p id="resumen" class="resumen">Consultando luces…</p>
+    <h1>Luces WiFi</h1>
+    <div class="barra-derecha">
+      <button id="boton-deshacer" class="boton-barra" disabled title="Nada para deshacer" aria-label="Deshacer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <p id="conexion" class="etiqueta conexion" hidden>Sin conexión con la app</p>
     </div>
-    <p id="conexion" class="conexion" hidden>Sin conexión con la app</p>
   </header>
 
-  <main>
+  <main class="disposicion">
+    <!-- Moods: columna angosta de círculos a la izquierda (en ventana angosta, fila arriba) -->
+    <aside class="columna-moods" aria-labelledby="t-moods">
+      <div class="titulo-seccion"><h2 id="t-moods" class="solo-lector">Moods</h2></div>
+      <div id="moods" class="lista-moods"></div>
+      <!-- avisos flotantes al lado de la columna; se van solos a los 6 segundos -->
+      <p id="aviso-moods" class="aviso-flotante aviso" hidden></p>
+      <p id="resultado-moods" class="aviso-flotante resultado" role="status"></p>
+    </aside>
+
+    <div class="contenido">
     <section aria-labelledby="t-luces">
       <div class="titulo-seccion"><h2 id="t-luces">Luces</h2></div>
       <div id="luces" class="grilla"></div>
-    </section>
-
-    <section aria-labelledby="t-moods">
-      <div class="titulo-seccion"><h2 id="t-moods">Moods</h2></div>
-      <p id="aviso-moods" class="aviso-general" hidden></p>
-      <div id="moods" class="fila-moods"></div>
-      <p id="resultado-moods" class="resultado" role="status"></p>
     </section>
 
     <section aria-labelledby="t-grupos">
@@ -38,7 +44,11 @@
       <p id="aviso-grupos" class="aviso-general" hidden></p>
       <div id="grupos" class="grupos"></div>
     </section>
+    </div>
   </main>
+
+  <!-- etiqueta con el nombre del mood (al pasar el mouse o con Tab) -->
+  <div id="etiqueta-mood" class="etiqueta-flotante" aria-hidden="true" hidden></div>
 
   <dialog id="dialogo-grupo" class="dialogo">
     <form method="dialog" id="form-grupo">

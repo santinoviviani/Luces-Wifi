@@ -114,7 +114,7 @@ def crear_app(demo=False, token=None):
         return v
 
     def rgb(datos):
-        # Acepta "#rrggbb" (lo que da el selector de color de la página)
+        # Acepta "#rrggbb" (el color de las barras de tono y saturación, a intensidad máxima)
         texto = str(datos.get("color", ""))
         if len(texto) != 7 or texto[0] != "#":
             raise ValueError("Color inválido")
@@ -123,7 +123,12 @@ def crear_app(demo=False, token=None):
         except ValueError:
             raise ValueError("Color inválido")
 
+    # Falta config_local.json (o su clave): el mensaje dice qué crear. La demo no lo tiene.
+    FaltaConfig = getattr(luces_lib, "FaltaConfig", ())
+
     def texto_falla(e):
+        if isinstance(e, FaltaConfig):
+            return str(e), 500
         if isinstance(e, SinColor):
             return "No se pudo ajustar el brillo", 409
         if isinstance(e, NoResponde):
@@ -141,7 +146,7 @@ def crear_app(demo=False, token=None):
             return lambda: luz.brillo(p)
         if accion == "color":
             r, g, b = rgb(datos)
-            return lambda: luz.color(r, g, b)
+            return lambda: luz.color_al_brillo(r, g, b)
         if accion == "modo" and getattr(luz, "blanco", False):
             modo = datos.get("valor")
             if modo == "white":
@@ -285,7 +290,7 @@ def crear_app(demo=False, token=None):
                 elif accion == "brillo":
                     luz.brillo(valor)
                 else:
-                    luz.color(*valor)
+                    luz.color_al_brillo(*valor)
 
         fallas, salteadas = accion_grupo(luces, orden, necesita_color=accion == "color")
         return jsonify(fallas=fallas, salteadas=salteadas, desconocidas=desconocidas)
@@ -372,6 +377,21 @@ def crear_app(demo=False, token=None):
             return error("Mood desconocido", 404)
         # Las luces que faltan se saltean: el mood se aplica igual con las demás
         fallas, desconocidas = aplicar_mood(mood, ENVUELTAS_POR_NOMBRE)
+        return jsonify(fallas=fallas, faltan=desconocidas)
+
+    # ---------- deshacer ----------
+
+    @app.post("/api/deshacer")
+    def deshacer():
+        # La página manda cómo estaban las luces antes de su última acción, en el
+        # formato común de los moods. Se aplica igual que un mood (cada luz por
+        # separado, con su candado; si una falla, las demás siguen), pero sin
+        # guardar nada en moods.json. Cada luz valida su estado al aplicarlo.
+        datos = request.get_json(silent=True) or {}
+        luces = datos.get("luces")
+        if not isinstance(luces, dict) or not luces:
+            return error("No hay luces para restaurar", 400)
+        fallas, desconocidas = aplicar_mood({"nombre": "deshacer", "luces": luces}, ENVUELTAS_POR_NOMBRE)
         return jsonify(fallas=fallas, faltan=desconocidas)
 
     return app

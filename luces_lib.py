@@ -4,8 +4,9 @@ import tinytuya
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
+# Datos de esta casa que no van al repo (está en el .gitignore). Modelo: config_local.example.json
+ARCHIVO_CONFIG = os.path.join(CARPETA, "config_local.json")
 
-MAGIC_IP = "192.168.0.80"
 CLAVES_TUYA = ("20", "21", "22", "23", "24")
 
 
@@ -17,6 +18,27 @@ class SinColor(NoResponde):
     # La luz contestó, pero no informó su color (por ejemplo, está en un efecto).
     # Es un NoResponde para que todo lo que ya lo atrapaba siga igual.
     pass
+
+
+class FaltaConfig(Exception):
+    # Falta un dato de config_local.json: el mensaje dice qué crear (y no muestra datos)
+    pass
+
+
+def leer_config(clave, archivo=ARCHIVO_CONFIG):
+    """Devuelve (valor, None) o (None, mensaje) si falta el archivo o la clave."""
+    modelo = "copiá config_local.example.json con ese nombre"
+    try:
+        with open(archivo, encoding="utf-8") as f:
+            datos = json.load(f)
+    except FileNotFoundError:
+        return None, f'Falta config_local.json: {modelo} y poné la IP de la Magic Home en "{clave}".'
+    except (OSError, ValueError):
+        return None, 'No se pudo leer config_local.json: revisá que sea un JSON válido, como config_local.example.json.'
+    valor = datos.get(clave) if isinstance(datos, dict) else None
+    if not isinstance(valor, str) or not valor.strip():
+        return None, f'Falta "{clave}" en config_local.json: poné la IP de la Magic Home, como en config_local.example.json.'
+    return valor.strip(), None
 
 
 def validar_brillo(porcentaje):
@@ -71,11 +93,14 @@ class LuzMagic:
     blanco = False  # solo color
     tiene_color = True
 
-    def __init__(self, nombre, ip):
+    def __init__(self, nombre, ip, falta=None):
         self.nombre = nombre
         self.ip = ip
+        self.falta = falta  # sin IP: por qué (cada orden lo avisa y las demás luces siguen)
 
     def _comando(self, *args):
+        if not self.ip:
+            raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
         try:
             r = subprocess.run(
                 [sys.executable, "-m", "flux_led.fluxled", self.ip, *args],
@@ -97,6 +122,11 @@ class LuzMagic:
 
     def color(self, r, g, b):
         self._comando("-c", f"{r},{g},{b}")
+
+    def color_al_brillo(self, r, g, b):
+        # El color elegido con el brillo que tiene la luz ahora (sin dato: al 100%)
+        brillo = self.leer_controles()["brillo"] or 100
+        self.color(*escalar_color((r, g, b), brillo))
 
     def leer_estado(self):
         salida = self._comando("-i")
@@ -198,6 +228,21 @@ class LuzTuya:
 
     def color(self, r, g, b):
         self._intentar(lambda dev: dev.set_colour(r, g, b))
+
+    def color_al_brillo(self, r, g, b):
+        # El color elegido con el brillo que muestra la luz ahora: en color es
+        # su intensidad, en blanco el brillo del blanco (sin dato: al 100%)
+        brillo = self.leer_controles()["brillo"] or 100
+        h, s, _ = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+
+        def poner(dev):
+            if not self._detectar(dev):
+                return {"Error": "No se pudo detectar la luz"}
+            # Igual que brillo(): no bajamos del mínimo de la luz
+            minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
+            return dev.set_hsv(h, s, max(brillo, minimo) / 100)
+
+        self._intentar(poner)
 
     @staticmethod
     def _detectar(dev):
@@ -345,7 +390,7 @@ class LuzTuya:
 
 
 LUCES = [
-    LuzMagic("Cama", MAGIC_IP),
+    LuzMagic("Cama", *leer_config("magic_ip")),
     LuzTuya("Velador", "velador", 3.4, blanco=True),
     LuzTuya("Techo", "Smart Music Strip Light", 3.3),
 ]

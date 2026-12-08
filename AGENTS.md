@@ -7,7 +7,7 @@
 
 ## Reglas fijas (siempre)
 
-- Nunca abrir, leer, editar ni mostrar devices.json, snapshot.json, estado_luces.json, grupos.json ni moods.json: tienen claves o datos privados. Si hace falta saber su formato, preguntarme.
+- Nunca abrir, leer, editar ni mostrar devices.json, snapshot.json, estado_luces.json, grupos.json, moods.json ni config_local.json: tienen claves o datos privados. Si hace falta saber su formato, preguntarme.
 - Nunca hacer commit ni push: los hago yo con GitHub Desktop.
 - No ejecutar comandos que manden órdenes a las luces reales: las pruebo yo. Para probar, usar --demo (luces simuladas).
 - Nunca escribir claves, IDs ni IPs en el código ni en la salida.
@@ -26,7 +26,8 @@
 - `grupos.py`, `moods.py`: grupos de luces y moods (se guardan en grupos.json y moods.json).
 - `app_luces.py`: interfaz anterior de escritorio (tkinter).
 - `diagnostico*.py`, `prueba_velador.py`: scripts sueltos de prueba que hablan con luces reales. No ejecutarlos.
-- Archivos con datos privados (en .gitignore, no abrir): devices.json, snapshot.json, estado_luces.json, grupos.json, moods.json.
+- Archivos con datos privados (en .gitignore, no abrir): devices.json, snapshot.json, estado_luces.json, grupos.json, moods.json, config_local.json.
+- `config_local.example.json`: modelo de config_local.json con valores falsos (este sí se sube).
 
 ## Cómo se prueba
 

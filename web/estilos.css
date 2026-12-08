@@ -1,34 +1,105 @@
 :root {
-  --fondo: #242426;
-  --tarjeta: #38383b;
-  --tarjeta-borde: rgba(255, 255, 255, 0.04);
-  --texto: #f3f3f4;
-  --tenue: #9d9da3;
-  --oro-claro: #f6e7b8;
-  --oro: #d9c58e;
   --verde: #41d27b;
   --rojo: #ff5c5c;
   --ambar: #ffb627;
   --gris: #8d8d93;
   --radio: 22px;
+  /* cristal: desenfoque y saturación de lo que hay detrás */
+  --desenfoque: blur(20px) saturate(160%);
+  /* duraciones */
+  --rapido: 130ms;
+  --medio: 220ms;
   color-scheme: dark;
 }
+
+/* ---------- paletas ----------
+   La paleta se elige en web/index.html, en el atributo data-paleta de <html>.
+   Cada una define: fondo (tres tonos y dos manchas de luz), texto, vidrio y acento. */
+
+:root[data-paleta="grafito-azul"] {
+  --fondo-1: #23262b; --fondo-2: #1a1c20; --fondo-3: #131417;
+  --mancha-1: rgba(74, 128, 255, 0.16); --mancha-2: rgba(130, 96, 255, 0.09);
+  --texto: #eef1f5; --tenue: #98a0ac;
+  --vidrio: rgba(52, 57, 66, 0.42); --vidrio-fuerte: rgba(34, 37, 43, 0.82); --vidrio-barra: rgba(26, 28, 32, 0.62);
+  --acento: #4c8dff; --acento-texto: #0b1424;
+}
+:root[data-paleta="grafito-verde"] {
+  --fondo-1: #222829; --fondo-2: #191e1f; --fondo-3: #121516;
+  --mancha-1: rgba(40, 196, 176, 0.14); --mancha-2: rgba(60, 130, 210, 0.08);
+  --texto: #edf3f2; --tenue: #93a4a2;
+  --vidrio: rgba(48, 60, 61, 0.42); --vidrio-fuerte: rgba(31, 38, 39, 0.82); --vidrio-barra: rgba(24, 29, 30, 0.62);
+  --acento: #2fc4b2; --acento-texto: #06201d;
+}
+:root[data-paleta="calida"] {
+  --fondo-1: #2a2623; --fondo-2: #201d1a; --fondo-3: #171513;
+  --mancha-1: rgba(232, 160, 90, 0.12); --mancha-2: rgba(190, 110, 95, 0.08);
+  --texto: #f4efe9; --tenue: #a99f95;
+  --vidrio: rgba(66, 59, 53, 0.42); --vidrio-fuerte: rgba(41, 37, 33, 0.84); --vidrio-barra: rgba(32, 29, 26, 0.62);
+  --acento: #e0a458; --acento-texto: #2a1a06;
+}
+
+/* Colores del degradé de una tarjeta prendida, registrados para poder animarlos */
+@property --luz-claro { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --luz-base { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --luz-oscuro { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --nivel { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--fondo);
+  background: var(--fondo-3);
+  isolation: isolate;
   color: var(--texto);
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Fondo fijo en su propia capa: al hacer scroll no se vuelve a pintar */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(60vmax 45vmax at 12% 8%, var(--mancha-1), transparent 70%),
+    radial-gradient(55vmax 45vmax at 92% 85%, var(--mancha-2), transparent 70%),
+    linear-gradient(160deg, var(--fondo-1) 0%, var(--fondo-2) 55%, var(--fondo-3) 100%);
+  pointer-events: none;
+}
+
 button { font: inherit; color: inherit; }
+
+/* ---------- cristal "liquid glass" ----------
+   Vidrio translúcido con desenfoque del fondo, reflejo arriba, sombra interior
+   sutil, sombra exterior difusa y un borde con degradé (más claro arriba). El
+   borde es una capa ::before recortada con máscara a 1px. */
+
+.tarjeta, .dialogo, .etiqueta-flotante, .aviso-flotante {
+  -webkit-backdrop-filter: var(--desenfoque);
+  backdrop-filter: var(--desenfoque);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),   /* reflejo en el borde de arriba */
+    inset 0 -10px 24px rgba(0, 0, 0, 0.12),    /* sombra interior abajo */
+    0 2px 6px rgba(0, 0, 0, 0.16),
+    0 14px 34px rgba(0, 0, 0, 0.26);           /* sombra exterior difusa */
+}
+.tarjeta::before, .dialogo::before, .etiqueta-flotante::before, .aviso-flotante::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.07) 45%, rgba(255, 255, 255, 0.12));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- barra de arriba ---------- */
+/* ---------- encabezado ---------- */
 
 .barra {
   position: sticky;
@@ -38,22 +109,35 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 22px 32px 20px;
-  background: linear-gradient(180deg, var(--oro-claro) 0%, var(--oro) 100%);
-  color: #2b2519;
-  border-radius: 0 0 var(--radio) var(--radio);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  min-height: 52px;
+  /* el contenido alineado con el de la página (máximo 1120px) */
+  padding: 0 max(32px, calc((100% - 1120px) / 2 + 36px));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent), var(--vidrio-barra);
+  -webkit-backdrop-filter: var(--desenfoque);
+  backdrop-filter: var(--desenfoque);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.22);
 }
-.barra h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
-.resumen { margin: 2px 0 0; font-size: 14px; opacity: 0.7; }
-.conexion {
+.barra h1 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
+/* marca chica con el color de acento de la paleta */
+.barra h1::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--acento);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acento) 22%, transparent), 0 0 12px color-mix(in srgb, var(--acento) 60%, transparent);
+}
+.barra-derecha { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.etiqueta {
   margin: 0;
-  padding: 6px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: #2b2519;
-  color: #ffd2d2;
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
+.conexion { color: #ffd2d2; background: color-mix(in srgb, var(--rojo) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rojo) 40%, transparent); }
 
 main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
 
@@ -86,7 +170,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
   background: color-mix(in srgb, currentColor 16%, transparent);
   cursor: pointer;
   flex: none;
-  transition: background 0.2s, transform 0.1s;
+  transition: background var(--rapido), transform var(--rapido);
 }
 .redondo:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
 .redondo:active { transform: scale(0.94); }
@@ -95,95 +179,150 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
 
 .aviso-general { margin: 0 4px 12px; color: var(--ambar); font-size: 14px; }
 
-/* ---------- moods ---------- */
+/* ---------- moods: columna angosta de círculos ----------
+   Cada mood es un círculo de color; el nombre aparece en una etiqueta flotante
+   (#etiqueta-mood) al pasar el mouse o al enfocarlo con Tab. */
 
-.fila-moods {
+main.disposicion {
+  max-width: 1180px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 16px;
+  grid-template-columns: 38px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: start;
 }
-.mood {
-  position: relative;
-  height: 160px;
-  border-radius: var(--radio);
-  background: var(--tarjeta);
-  box-shadow: inset 0 0 0 1px var(--tarjeta-borde), 0 10px 24px rgba(0, 0, 0, 0.22);
-  transition: background 0.4s, color 0.3s;
+.columna-moods { position: sticky; top: 52px; z-index: 4; }
+/* el título queda solo para el lector de pantalla, pero guarda su alto para alinear con las tarjetas */
+.solo-lector {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
 }
-/* El último mood aplicado queda resaltado hasta que toques otra luz o grupo */
-.mood.activo {
-  background: linear-gradient(180deg, var(--oro-claro) 0%, var(--oro) 100%);
-  color: #2b2519;
-}
+.lista-moods { display: flex; flex-direction: column; gap: 8px; }
+
+.mood { position: relative; flex: none; width: 38px; height: 38px; }
 .mood-boton {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: 100%;
-  padding: 12px;
+  padding: 0;
   border: 0;
-  border-radius: inherit;
+  border-radius: 50%;
   background: transparent;
-  font-size: 17px;
   cursor: pointer;
 }
 .mood-boton:disabled { cursor: default; }
 .mood-circulo {
-  width: 64px;
-  height: 64px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  flex: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), inset 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+  transition: transform var(--rapido), box-shadow var(--medio);
 }
-.mood.aplicando .mood-circulo { animation: titila 1s ease-in-out infinite; }
-.mood-nombre { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mood-estado { font-size: 12.5px; opacity: 0.75; margin-top: -6px; }
-.mood-estado.falta { color: var(--ambar); opacity: 1; }
-.mood.activo .mood-estado.falta { color: #8a5a00; }
+.mood-boton:hover:not(:disabled) .mood-circulo { transform: scale(1.14); }
+.mood-boton:active:not(:disabled) .mood-circulo { transform: scale(0.9); }
+/* el último mood aplicado queda con un aro del acento hasta que toques otra luz o grupo */
+.mood.activo .mood-circulo {
+  box-shadow: 0 0 0 2px var(--fondo-2), 0 0 0 4px var(--acento), 0 0 14px color-mix(in srgb, var(--acento) 55%, transparent);
+}
+/* aplicando: un aro que gira alrededor del círculo */
+.mood.aplicando .mood-boton::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--acento) 22%, transparent);
+  border-top-color: var(--acento);
+  animation: gira 0.9s linear infinite;
+}
+@keyframes gira { to { transform: rotate(360deg); } }
+
+/* "…" para renombrar o borrar: aparece en la esquina al pasar el mouse o con foco */
 .mood-mas {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 32px;
-  height: 32px;
-  opacity: 0.55;
+  right: -5px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vidrio-fuerte);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity var(--rapido), transform var(--rapido);
 }
-.mood:hover .mood-mas, .mood-mas:focus-visible { opacity: 1; }
-.mood.nuevo {
-  border: 2px dashed #4b4b50;
+.mood-mas svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.mood:hover .mood-mas, .mood:focus-within .mood-mas { opacity: 1; transform: none; }
+.mood-mas:hover { background: color-mix(in srgb, var(--acento) 45%, var(--vidrio-fuerte)); }
+
+/* "Guardar mood": círculo punteado con un + */
+.mood.nuevo .mood-circulo {
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed rgba(255, 255, 255, 0.4);
   background: transparent;
   box-shadow: none;
   color: var(--tenue);
 }
-.mood.nuevo .mood-circulo {
-  display: grid;
-  place-items: center;
-  background: #3a3a3d;
-  box-shadow: none;
-}
+.mood.nuevo .mood-circulo svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.mood.nuevo .mood-boton:hover:not(:disabled) .mood-circulo { border-color: var(--acento); color: var(--texto); }
+.mood.nuevo .mood-boton:disabled .mood-circulo { animation: titila 1s ease-in-out infinite; }
 
-.resultado { margin: 12px 4px 0; min-height: 20px; font-size: 14px; color: var(--tenue); }
-.resultado:empty { display: none; }
+/* etiqueta flotante y avisos: vidrio, por encima de todo */
+.etiqueta-flotante, .aviso-flotante {
+  margin: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent), var(--vidrio-fuerte);
+  font-size: 13px;
+  line-height: 18px;
+}
+.etiqueta-flotante {
+  position: fixed;
+  z-index: 20;
+  padding: 6px 11px;
+  max-width: min(280px, calc(100vw - 16px));
+  pointer-events: none;
+  animation: aparece var(--rapido) ease-out;
+}
+.etiqueta-flotante[hidden], .aviso-flotante[hidden], .aviso-flotante:empty { display: none; }
+@keyframes aparece { from { opacity: 0; transform: translateX(-4px); } }
+.aviso-flotante {
+  position: absolute;
+  left: calc(100% + 12px);
+  bottom: -52px;
+  width: max-content;
+  max-width: 320px;
+  padding: 9px 13px;
+  color: var(--texto);
+  animation: aparece var(--medio) ease-out;
+}
+.aviso-flotante.aviso { color: var(--ambar); bottom: auto; top: 46px; }
 
 /* ---------- tarjetas ---------- */
 
+/* Apagada: cristal. Prendida: el degradé del color de la luz (lo pone app.js).
+   Los tres colores se animan, así que prender, apagar o cambiar de color es suave. */
 .tarjeta {
+  --luz-claro: var(--vidrio);
+  --luz-base: var(--vidrio);
+  --luz-oscuro: var(--vidrio);
   position: relative;
   border-radius: var(--radio);
-  background: var(--tarjeta);
+  /* reflejo suave arriba sobre el color (vidrio si está apagada, el de la luz si está prendida) */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 40%),
+    linear-gradient(180deg, var(--luz-claro) 0%, var(--luz-base) 55%, var(--luz-oscuro) 100%);
   color: var(--texto);
-  box-shadow: inset 0 0 0 1px var(--tarjeta-borde), 0 10px 24px rgba(0, 0, 0, 0.22);
-  transition: background 0.45s, color 0.3s, opacity 0.3s;
+  transition: --luz-claro var(--medio) ease, --luz-base var(--medio) ease, --luz-oscuro var(--medio) ease,
+              color var(--medio);
 }
-.tarjeta.prendida {
-  background: var(--fondo-luz);
-  color: var(--texto-luz);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
-}
-.tarjeta.sin-respuesta .controles { opacity: 0.35; }
+.tarjeta.prendida { color: var(--texto-luz); }
+.tarjeta.sin-respuesta .desplegable-dentro { opacity: 0.35; }
 
 .tarjeta h3 {
   margin: 0;
@@ -210,47 +349,26 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
   gap: 7px;
   font-size: 13px;
   white-space: nowrap;
+  animation: var(--medio) ease-out both;
 }
+.ind-consultando { animation-name: fundido-a; }
+.ind-no-responde, .ind-error { animation-name: fundido-b; }
+.ind-prendida, .ind-apagada { animation-name: fundido-c; }
+@keyframes fundido-a { from { opacity: 0.25; } }
+@keyframes fundido-b { from { opacity: 0.25; } }
+@keyframes fundido-c { from { opacity: 0.25; } }
 .indicador i {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: var(--gris);
   flex: none;
+  transition: background-color var(--medio), box-shadow var(--medio);
 }
 .ind-prendida i { background: var(--verde); box-shadow: 0 0 0 3px color-mix(in srgb, var(--verde) 28%, transparent); }
 .ind-no-responde i, .ind-error i { background: var(--rojo); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rojo) 28%, transparent); }
 .ind-consultando i { background: var(--ambar); animation: titila 1s ease-in-out infinite; }
 @keyframes titila { 50% { opacity: 0.2; } }
-
-/* interruptor */
-.interruptor {
-  position: relative;
-  width: 78px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 22px;
-  background: color-mix(in srgb, currentColor 18%, transparent);
-  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-  flex: none;
-  transition: background 0.25s;
-}
-.interruptor::after {
-  content: "";
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.35);
-  transition: transform 0.25s cubic-bezier(0.3, 0.7, 0.4, 1.2);
-}
-.interruptor[aria-checked="true"]::after { transform: translateX(34px); }
-.interruptor:disabled { opacity: 0.35; cursor: default; }
 
 /* deslizantes */
 input[type="range"] {
@@ -276,11 +394,26 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transition: transform var(--rapido), opacity var(--rapido);
 }
+input[type="range"]:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
 input[type="range"]::-moz-range-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, currentColor 22%, transparent); }
 input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; }
 input[type="range"].temperatura::-webkit-slider-runnable-track { background: linear-gradient(90deg, #ffae55, #fff1dc 50%, #c9dcff); }
 input[type="range"]:disabled { cursor: default; }
+/* tono: arcoíris de 0 a 360; saturación: de blanco al tono elegido (--tono-puro) */
+input[type="range"].tono::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #f00, #ff0 16.67%, #0f0 33.33%, #0ff 50%, #00f 66.67%, #f0f 83.33%, #f00);
+}
+input[type="range"].saturacion::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #fff, var(--tono-puro, #f00));
+}
+input[type="range"].tono::-webkit-slider-runnable-track,
+input[type="range"].saturacion::-webkit-slider-runnable-track { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+/* sin dato: la barra queda sin marcar hasta que la toques */
+input[type="range"].sin-dato::-webkit-slider-thumb { opacity: 0; }
+input[type="range"].sin-dato::-moz-range-thumb { opacity: 0; }
+input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opacity: 0.5; }
 
 .control { display: grid; gap: 2px; }
 .control-titulo {
@@ -305,7 +438,9 @@ input[type="range"]:disabled { cursor: default; }
   background: transparent;
   font-size: 13.5px;
   cursor: pointer;
+  transition: background var(--rapido), transform var(--rapido);
 }
+.segmento button:active:not(:disabled) { transform: scale(0.96); }
 .segmento button[aria-pressed="true"] {
   background: color-mix(in srgb, currentColor 20%, transparent);
   font-weight: 600;
@@ -318,13 +453,15 @@ input[type="range"]:disabled { cursor: default; }
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 18px;
+  align-items: start; /* cada tarjeta con su altura: abrir una no estira las de su fila */
 }
 
 .luz { display: flex; flex-direction: column; }
-.luz-cuerpo { display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 12px; flex: 1; }
+.luz-cuerpo { display: flex; flex-direction: column; gap: 12px; padding: 18px; flex: 1; }
 .luz-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-/* Los controles van abajo, pegados al pie: las tarjetas de una fila quedan parejas */
-.luz .controles { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding-top: 6px; transition: opacity 0.3s; }
+.luz-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+/* cerrada, la sección no deja hueco abajo (compensa el espacio entre filas) */
+.luz-cuerpo > .desplegable:not(.abierta) { margin-top: -12px; }
 
 .icono {
   display: grid;
@@ -339,30 +476,120 @@ input[type="range"]:disabled { cursor: default; }
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 0 0 2px rgba(255, 255, 255, 0.25);
   cursor: pointer;
   flex: none;
-  transition: transform 0.12s, background 0.4s;
+  transition: background var(--medio), color var(--medio), box-shadow var(--rapido), filter var(--rapido),
+              transform var(--rapido), opacity var(--medio);
 }
-.icono:hover:not(:disabled) { transform: scale(1.05); }
-.icono:disabled { cursor: default; }
+/* Es el botón de prender y apagar: resalte suave al pasar el mouse y escala al apretar */
+.icono:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 0 0 2px rgba(255, 255, 255, 0.45),
+              0 0 0 4px rgba(255, 255, 255, 0.14);
+}
+.icono:active:not(:disabled) { transform: scale(0.94); }
+.icono:disabled { opacity: 0.35; cursor: default; }
 .icono svg { width: 26px; height: 26px; }
 
-.luz-pie {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 18px 16px;
-  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+/* ---------- brillo: nivel de la tarjeta ----------
+   Arrastrar la tarjeta hacia los costados cambia el brillo (app.js). La capa
+   .nivel está detrás del contenido: hasta --nivel deja ver el color de la luz
+   y el resto queda más oscuro. Mientras ajustás (.ajustando) aparece el % grande. */
+
+.tarjeta:has(> .nivel) {
+  touch-action: pan-y;          /* en el celular: vertical hace scroll, horizontal es brillo */
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: ew-resize;
 }
-.valor { font-size: 15px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.tarjeta:has(> .nivel[aria-disabled="true"]) { cursor: default; }
+.tarjeta > :not(.nivel) { position: relative; transition: opacity var(--rapido); }
+.nivel {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, transparent calc(var(--nivel) - 1.5px), rgba(255, 255, 255, 0.4) calc(var(--nivel) - 1.5px),
+                    rgba(255, 255, 255, 0.4) var(--nivel), transparent var(--nivel)),
+    linear-gradient(90deg, transparent var(--nivel), rgba(8, 9, 12, 0.34) var(--nivel));
+  transition: --nivel var(--medio) ease, opacity var(--medio);
+}
+/* apagada: un nivel tenue y gris */
+.tarjeta:not(.prendida) > .nivel {
+  background:
+    linear-gradient(90deg, transparent calc(var(--nivel) - 1.5px), rgba(255, 255, 255, 0.16) calc(var(--nivel) - 1.5px),
+                    rgba(255, 255, 255, 0.16) var(--nivel), transparent var(--nivel)),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) var(--nivel), transparent var(--nivel));
+}
+.nivel[data-sin-dato], .nivel[aria-disabled="true"] { opacity: 0; }
+.nivel:focus-visible { outline: none; }
+.tarjeta:has(> .nivel:focus-visible) { outline: 2px solid var(--acento); outline-offset: 3px; }
+.nivel-numero {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity var(--rapido), transform var(--rapido);
+  pointer-events: none;
+}
+.tarjeta.ajustando > .nivel { transition: opacity var(--medio); } /* sigue al mouse sin demora */
+.tarjeta.ajustando .nivel-numero { opacity: 1; transform: none; }
+.tarjeta.ajustando > :not(.nivel) { opacity: 0.18; }
+
+/* ---------- sección desplegable (luces y grupos) ---------- */
+
+.flecha {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  cursor: pointer;
+  flex: none;
+  transition: background var(--rapido), transform var(--rapido);
+}
+.flecha:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
+.flecha:active { transform: scale(0.94); }
+.flecha svg { width: 18px; height: 18px; transition: transform var(--medio) ease; }
+.flecha[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* La altura se anima pasando la fila de la grilla de 0fr a 1fr. Cerrada, el
+   margen negativo compensa el espacio entre controles para que no quede hueco. */
+.desplegable {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: -10px;
+  opacity: 0;
+  transition: grid-template-rows var(--medio) ease, margin-top var(--medio) ease, opacity var(--medio) ease;
+}
+.desplegable.abierta { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
+.desplegable-dentro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  /* Recorta lo que sobra al cerrar, pero deja 6px de margen para que el
+     contorno de foco y el punto de las barras no se corten (y no ocupa lugar) */
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
 
 /* ---------- tarjeta de grupo ---------- */
 
 .grupos { display: grid; gap: 16px; }
-.grupo { display: grid; gap: 10px; padding: 20px 22px 14px; }
+.grupo { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px 18px; }
 .grupo-fila { display: flex; align-items: center; gap: 12px; }
 .grupo-nombre { flex: 1; min-width: 0; }
 .grupo-luces { margin: 3px 0 0; font-size: 13.5px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grupo .muestra { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#ff6b6b, #ffd166, #6bff95, #6bc5ff, #c56bff, #ff6b6b); }
 .grupo-vacio { margin: 0 4px; color: var(--tenue); }
 
 /* ---------- diálogo de grupo ---------- */
@@ -372,9 +599,8 @@ input[type="range"]:disabled { cursor: default; }
   padding: 24px;
   border: 0;
   border-radius: var(--radio);
-  background: #303033;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 40%), var(--vidrio-fuerte);
   color: var(--texto);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
 .dialogo::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(3px); }
 .dialogo h3 { margin: 0 0 18px; font-size: 20px; font-weight: 600; }
@@ -382,14 +608,14 @@ input[type="range"]:disabled { cursor: default; }
 .campo span, .campo legend { padding: 0; font-size: 12.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tenue); }
 .campo input[type="text"] {
   padding: 11px 14px;
-  border: 1px solid #4c4c52;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 12px;
-  background: #262628;
+  background: rgba(20, 20, 23, 0.6);
   color: var(--texto);
   font: inherit;
   font-size: 16px;
 }
-.campo input[type="text"]:focus { outline: 2px solid var(--oro); border-color: transparent; }
+.campo input[type="text"]:focus { outline: 2px solid var(--acento); border-color: transparent; }
 .casillas { display: grid; gap: 4px; margin-top: 8px; }
 .casilla {
   display: flex;
@@ -397,11 +623,11 @@ input[type="range"]:disabled { cursor: default; }
   gap: 12px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: #38383b;
+  background: rgba(255, 255, 255, 0.06);
   cursor: pointer;
   font-size: 16px;
 }
-.casilla input { width: 20px; height: 20px; accent-color: var(--oro); flex: none; }
+.casilla input { width: 20px; height: 20px; accent-color: var(--acento); flex: none; }
 .casilla.deshabilitada { opacity: 0.5; cursor: default; }
 .casilla .punto { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
 .casilla small { display: block; color: var(--tenue); font-size: 13px; }
@@ -413,21 +639,78 @@ input[type="range"]:disabled { cursor: default; }
   padding: 10px 18px;
   border: 0;
   border-radius: 12px;
-  background: #47474c;
+  background: rgba(255, 255, 255, 0.12);
   cursor: pointer;
   font-size: 15px;
+  transition: background var(--rapido), transform var(--rapido);
 }
-.boton.principal { background: var(--oro); color: #2b2519; font-weight: 600; }
+.boton:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.boton.principal:hover:not(:disabled) { background: color-mix(in srgb, var(--acento) 85%, #fff); }
+.boton:active:not(:disabled) { transform: scale(0.96); }
+.boton.principal { background: var(--acento); color: var(--acento-texto); font-weight: 600; }
 .boton.peligro { background: transparent; color: var(--rojo); padding-left: 4px; }
 .boton:disabled { opacity: 0.5; cursor: default; }
 
-:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+
+/* ---------- menos movimiento (opción del sistema) ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  /* Lo que titila queda quieto: el color ámbar ya dice "consultando" */
+  .ind-consultando i, .mood.nuevo .mood-circulo { animation: none !important; }
+  .mood.aplicando .mood-boton::after { animation: none !important; border-color: var(--acento); }
+  .redondo:active, .flecha:active, .icono:active, .segmento button:active, .boton:active, .mood-boton:active .mood-circulo, .mood-mas,
+  input[type="range"]:active::-webkit-slider-thumb { transform: none !important; }
+}
 
 /* ---------- pantallas chicas (para el celular, más adelante) ---------- */
 
 @media (max-width: 560px) {
-  .barra { padding: 18px 20px 16px; }
+  .barra { padding: 0 20px; }
   main { padding: 0 16px 32px; }
   .grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .fila-moods { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+
+/* ---------- ventana angosta: los moods pasan a una fila arriba ---------- */
+
+@media (max-width: 820px) {
+  main.disposicion { grid-template-columns: minmax(0, 1fr); }
+  .columna-moods { position: static; }
+  .columna-moods .titulo-seccion { display: none; }
+  .lista-moods { flex-direction: row; overflow-x: auto; padding: 18px 4px 6px; }
+  .aviso-flotante { position: static; width: auto; max-width: none; margin-top: 8px; }
+}
+
+/* ---------- deshacer ---------- */
+
+/* botón del encabezado: solo la flechita, redondo, del tamaño de los moods (38px).
+   Sin nada para deshacer queda apagado (gris, sin fondo y sin reaccionar). */
+.boton-barra {
+  display: grid;
+  place-items: center;
+  flex: none; /* no se achica aunque el encabezado sea angosto */
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background var(--rapido), transform var(--rapido), opacity var(--medio), color var(--medio);
+}
+.boton-barra svg { width: 18px; height: 18px; stroke-width: 2.4; }
+.boton-barra:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
+.boton-barra:active:not(:disabled) { transform: scale(0.92); }
+.boton-barra:disabled {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  color: var(--tenue);
+  opacity: 0.35;
+  cursor: default;
 }

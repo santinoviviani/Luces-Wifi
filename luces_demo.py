@@ -74,6 +74,10 @@ class LuzDemo:
         mayor = max(r, g, b) or 255
         self._cambiar(encendida=True, modo="colour", color=[round(c * 255 / mayor) for c in (r, g, b)])
 
+    def color_al_brillo(self, r, g, b):
+        # Como en las luces reales: el color nuevo conserva el brillo que tenía la luz
+        self.color(r, g, b)
+
     def brillo(self, porcentaje):
         self._cambiar(brillo=int(porcentaje))
 
