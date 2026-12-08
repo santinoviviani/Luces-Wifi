@@ -1,9 +1,10 @@
 import json, os, queue, threading
 import tkinter as tk
-from tkinter import colorchooser
+from tkinter import colorchooser, messagebox
 from concurrent.futures import ThreadPoolExecutor
 
 from luces_lib import LUCES, NoResponde
+from grupos import Grupos, accion_grupo
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_ESTADO = os.path.join(CARPETA, "estado_luces.json")
@@ -249,12 +250,150 @@ class Fila:
         self.accion(lambda: self.luz.brillo(p), f"Brillo {p}%")
 
 
+class FilaGrupo:
+    def __init__(self, padre, grupo, numero):
+        self.grupo = grupo
+        tk.Label(padre, text=grupo["nombre"], width=14, anchor="w").grid(row=numero, column=0, padx=8, pady=6)
+        self.estado = tk.Label(padre, text="—", width=24, anchor="w", justify="left", wraplength=200)
+        self.estado.grid(row=numero, column=1)
+        tk.Button(padre, text="Prender", command=self.prender).grid(row=numero, column=2, padx=2)
+        tk.Button(padre, text="Apagar", command=self.apagar).grid(row=numero, column=3, padx=2)
+        tk.Button(padre, text="Color", command=self.elegir_color).grid(row=numero, column=4, padx=2)
+        # No muestra un valor leído: cada luz del grupo puede tener uno distinto
+        self.deslizador = tk.Scale(padre, from_=1, to=100, orient="horizontal", length=120, label="Brillo")
+        self.deslizador.set(100)
+        self.deslizador.grid(row=numero, column=5, padx=(8, 2))
+        self.deslizador.bind("<ButtonRelease-1>", lambda evento: self.cambiar_brillo())
+        tk.Button(padre, text="Editar", command=lambda: dialogo_grupo(grupo)).grid(row=numero, column=6, padx=(8, 2))
+        tk.Button(padre, text="Borrar", command=self.borrar).grid(row=numero, column=7, padx=2)
+
+    def accion(self, orden, texto_ok, necesita_color=False):
+        nombres = self.grupo["luces"]
+        luces = [LUCES_POR_NOMBRE[n] for n in nombres if n in LUCES_POR_NOMBRE]
+        desconocidas = [n for n in nombres if n not in LUCES_POR_NOMBRE]
+        self.estado.config(text="...")
+
+        def listo(resultado, error):
+            if not self.estado.winfo_exists():
+                return  # el grupo se editó o borró mientras tanto
+            partes = []
+            if error is not None:
+                partes.append("Error inesperado")
+            else:
+                fallas, salteadas = resultado
+                if fallas:
+                    partes.append("Falló: " + ", ".join(fallas))
+                if salteadas:
+                    partes.append("Salteada: " + ", ".join(salteadas))
+            if desconocidas:
+                partes.append("No existe: " + ", ".join(desconocidas))
+            self.estado.config(text="; ".join(partes) or texto_ok)
+            # Las filas de las luces vuelven a leer cómo quedaron
+            for luz in luces:
+                FILAS_POR_NOMBRE[luz.nombre].leer()
+
+        en_segundo_plano(lambda: accion_grupo(luces, orden, necesita_color), listo)
+
+    def prender(self):
+        self.accion(lambda luz: luz.encender(), "Prendido")
+
+    def apagar(self):
+        self.accion(lambda luz: luz.apagar(), "Apagado")
+
+    def elegir_color(self):
+        elegido = colorchooser.askcolor(title=f"Color de {self.grupo['nombre']}")
+        if elegido[0] is None:
+            return
+        r, g, b = (int(x) for x in elegido[0])
+        self.accion(lambda luz: luz.color(r, g, b), f"Color {r},{g},{b}", necesita_color=True)
+
+    def cambiar_brillo(self):
+        p = self.deslizador.get()
+        self.accion(lambda luz: luz.brillo(p), f"Brillo {p}%")
+
+    def borrar(self):
+        nombre = self.grupo["nombre"]
+        if not messagebox.askyesno("Borrar grupo", f'¿Borrar el grupo "{nombre}"?'):
+            return
+        try:
+            grupos.borrar(nombre)
+        except OSError as e:
+            messagebox.showerror("Borrar grupo", f"No se pudo guardar grupos.json: {e}")
+            return
+        dibujar_grupos()
+
+
+def dialogo_grupo(grupo=None):
+    # Sirve para crear (grupo=None) y para editar: nombre y una casilla por luz
+    dialogo = tk.Toplevel(ventana)
+    dialogo.title("Editar grupo" if grupo else "Nuevo grupo")
+    dialogo.transient(ventana)
+    dialogo.resizable(False, False)
+
+    tk.Label(dialogo, text="Nombre").grid(row=0, column=0, padx=8, pady=(10, 4), sticky="w")
+    nombre = tk.Entry(dialogo, width=24)
+    nombre.grid(row=0, column=1, padx=8, pady=(10, 4))
+    if grupo:
+        nombre.insert(0, grupo["nombre"])
+
+    tk.Label(dialogo, text="Luces").grid(row=1, column=0, padx=8, sticky="nw")
+    marcas = {}
+    casillas = tk.Frame(dialogo)
+    casillas.grid(row=1, column=1, padx=8, sticky="w")
+    for luz in LUCES:
+        marcas[luz.nombre] = tk.BooleanVar(value=bool(grupo) and luz.nombre in grupo["luces"])
+        tk.Checkbutton(casillas, text=luz.nombre, variable=marcas[luz.nombre]).pack(anchor="w")
+
+    error = tk.Label(dialogo, text="", fg="red", wraplength=260, justify="left")
+    error.grid(row=2, column=0, columnspan=2, padx=8, sticky="w")
+
+    def guardar():
+        elegidas = [n for n, v in marcas.items() if v.get()]
+        try:
+            if grupo:
+                grupos.editar(grupo["nombre"], nombre.get(), elegidas)
+            else:
+                grupos.crear(nombre.get(), elegidas)
+        except ValueError as e:
+            error.config(text=str(e))
+            return
+        except OSError as e:
+            error.config(text=f"No se pudo guardar grupos.json: {e}")
+            return
+        dialogo.destroy()
+        dibujar_grupos()
+
+    botones = tk.Frame(dialogo)
+    botones.grid(row=3, column=0, columnspan=2, pady=10)
+    tk.Button(botones, text="Guardar", command=guardar).pack(side="left", padx=6)
+    tk.Button(botones, text="Cancelar", command=dialogo.destroy).pack(side="left", padx=6)
+    nombre.focus_set()
+    dialogo.grab_set()
+
+
+def dibujar_grupos():
+    for hijo in marco_grupos.winfo_children():
+        hijo.destroy()
+    for i, grupo in enumerate(grupos.lista):
+        FilaGrupo(marco_grupos, grupo, i)
+    tk.Button(marco_grupos, text="Nuevo grupo", command=dialogo_grupo).grid(
+        row=len(grupos.lista), column=0, padx=8, pady=6, sticky="w",
+    )
+
+
 ventana = tk.Tk()
 ventana.title("Luces WiFi")
 
 marco = tk.Frame(ventana)
 marco.pack(padx=12, pady=12)
 filas = [Fila(marco, luz, i) for i, luz in enumerate(LUCES)]
+LUCES_POR_NOMBRE = {luz.nombre: luz for luz in LUCES}
+FILAS_POR_NOMBRE = {fila.luz.nombre: fila for fila in filas}
+
+grupos = Grupos(LUCES_POR_NOMBRE)
+marco_grupos = tk.LabelFrame(ventana, text="Grupos")
+marco_grupos.pack(padx=12, pady=(0, 12), fill="x")
+dibujar_grupos()
 
 barra = tk.Frame(ventana)
 barra.pack(pady=(0, 6))
@@ -269,6 +408,8 @@ tk.Button(
 
 mensaje = tk.Label(ventana, text="", anchor="w")
 mensaje.pack(padx=12, pady=(0, 10), fill="x")
+if grupos.aviso:
+    mensaje.config(text=grupos.aviso)
 
 procesar_cola()
 ventana.mainloop()

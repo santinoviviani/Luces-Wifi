@@ -13,6 +13,12 @@ class NoResponde(Exception):
     pass
 
 
+class SinColor(NoResponde):
+    # La luz contestó, pero no informó su color (por ejemplo, está en un efecto).
+    # Es un NoResponde para que todo lo que ya lo atrapaba siga igual.
+    pass
+
+
 def validar_brillo(porcentaje):
     porcentaje = int(porcentaje)
     if not 1 <= porcentaje <= 100:
@@ -36,6 +42,7 @@ def mil_a_porcentaje(valor, minimo):
 
 class LuzMagic:
     blanco = False  # solo color
+    tiene_color = True
 
     def __init__(self, nombre, ip):
         self.nombre = nombre
@@ -66,9 +73,11 @@ class LuzMagic:
 
     def leer_estado(self):
         salida = self._comando("-i")
+        if not re.search(r"\b(ON|OFF)\b", salida):
+            raise NoResponde()
         m = re.search(r"\b(ON|OFF)\b.*?Color: \((\d+), (\d+), (\d+)\)", salida)
         if not m:
-            raise NoResponde()
+            raise SinColor()
         estado = {
             "encendida": m.group(1) == "ON",
             "color": [int(m.group(2)), int(m.group(3)), int(m.group(4))],
@@ -115,6 +124,8 @@ class LuzMagic:
 
 
 class LuzTuya:
+    tiene_color = True
+
     def __init__(self, nombre, nombre_json, version, blanco=False):
         self.nombre = nombre
         self.version = version
