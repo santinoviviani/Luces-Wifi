@@ -1,10 +1,11 @@
 import json, os, queue, threading
 import tkinter as tk
-from tkinter import colorchooser, messagebox
+from tkinter import colorchooser, messagebox, simpledialog
 from concurrent.futures import ThreadPoolExecutor
 
 from luces_lib import LUCES, NoResponde
 from grupos import Grupos, accion_grupo
+from moods import Moods, aplicar_mood, leer_para_mood
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_ESTADO = os.path.join(CARPETA, "estado_luces.json")
@@ -381,6 +382,139 @@ def dibujar_grupos():
     )
 
 
+class FilaMood:
+    def __init__(self, padre, mood, numero):
+        self.mood = mood
+        # Un toque en el nombre aplica el mood
+        tk.Button(padre, text=mood["nombre"], width=14, command=self.aplicar).grid(row=numero, column=0, padx=8, pady=6)
+        self.estado = tk.Label(padre, text="—", width=30, anchor="w", justify="left", wraplength=240)
+        self.estado.grid(row=numero, column=1)
+        tk.Button(padre, text="Renombrar", command=self.renombrar).grid(row=numero, column=2, padx=2)
+        tk.Button(padre, text="Borrar", command=self.borrar).grid(row=numero, column=3, padx=2)
+
+    def aplicar(self):
+        afectadas = [n for n in self.mood["luces"] if n in FILAS_POR_NOMBRE]
+        self.estado.config(text="...")
+
+        def listo(resultado, error):
+            if not self.estado.winfo_exists():
+                return  # el mood se renombró o borró mientras tanto
+            if error is not None:
+                self.estado.config(text="Error inesperado")
+            else:
+                fallas, desconocidas = resultado
+                partes = []
+                if fallas:
+                    partes.append("Falló: " + ", ".join(fallas))
+                if desconocidas:
+                    partes.append("No existe: " + ", ".join(desconocidas))
+                self.estado.config(text="; ".join(partes) or "Aplicado")
+            # Las filas de las luces vuelven a leer cómo quedaron
+            for nombre in afectadas:
+                FILAS_POR_NOMBRE[nombre].leer()
+
+        en_segundo_plano(lambda: aplicar_mood(self.mood, LUCES_POR_NOMBRE), listo)
+
+    def renombrar(self):
+        actual = self.mood["nombre"]
+        nuevo = simpledialog.askstring("Renombrar mood", "Nombre nuevo:", initialvalue=actual, parent=ventana)
+        if nuevo is None:
+            return
+        try:
+            moods.renombrar(actual, nuevo)
+        except ValueError as e:
+            messagebox.showerror("Renombrar mood", str(e))
+            return
+        except OSError as e:
+            messagebox.showerror("Renombrar mood", f"No se pudo guardar moods.json: {e}")
+            return
+        dibujar_moods()
+
+    def borrar(self):
+        nombre = self.mood["nombre"]
+        if not messagebox.askyesno("Borrar mood", f'¿Borrar el mood "{nombre}"?'):
+            return
+        try:
+            moods.borrar(nombre)
+        except OSError as e:
+            messagebox.showerror("Borrar mood", f"No se pudo guardar moods.json: {e}")
+            return
+        dibujar_moods()
+
+
+def guardar_como_mood():
+    # Primero leemos todas las luces (en segundo plano) y después abrimos el diálogo
+    boton_guardar_mood.config(state="disabled", text="Leyendo luces...")
+
+    def listo(lecturas, error):
+        if boton_guardar_mood.winfo_exists():
+            boton_guardar_mood.config(state="normal", text="Guardar como mood")
+        if error is not None:
+            messagebox.showerror("Guardar como mood", "No se pudieron leer las luces")
+            return
+        dialogo_mood(lecturas)
+
+    en_segundo_plano(lambda: leer_para_mood(LUCES), listo)
+
+
+def dialogo_mood(lecturas):
+    dialogo = tk.Toplevel(ventana)
+    dialogo.title("Guardar como mood")
+    dialogo.transient(ventana)
+    dialogo.resizable(False, False)
+
+    tk.Label(dialogo, text="Nombre").grid(row=0, column=0, padx=8, pady=(10, 4), sticky="w")
+    nombre = tk.Entry(dialogo, width=24)
+    nombre.grid(row=0, column=1, padx=8, pady=(10, 4), sticky="w")
+
+    tk.Label(dialogo, text="Luces").grid(row=1, column=0, padx=8, sticky="nw")
+    casillas = tk.Frame(dialogo)
+    casillas.grid(row=1, column=1, padx=8, sticky="w")
+    marcas = {}  # nombre de luz -> (marca, estado), solo las que se pueden guardar
+    for luz, estado, texto in lecturas:
+        # Las que no se pueden guardar (efecto, no responde...) quedan deshabilitadas
+        marca = tk.BooleanVar(value=estado is not None)
+        tk.Checkbutton(
+            casillas, text=f"{luz.nombre}: {texto}", variable=marca,
+            state="normal" if estado is not None else "disabled",
+        ).pack(anchor="w")
+        if estado is not None:
+            marcas[luz.nombre] = (marca, estado)
+
+    error = tk.Label(dialogo, text="", fg="red", wraplength=300, justify="left")
+    error.grid(row=2, column=0, columnspan=2, padx=8, sticky="w")
+
+    def guardar():
+        estados = {n: e for n, (m, e) in marcas.items() if m.get()}
+        try:
+            moods.crear(nombre.get(), estados)
+        except ValueError as e:
+            error.config(text=str(e))
+            return
+        except OSError as e:
+            error.config(text=f"No se pudo guardar moods.json: {e}")
+            return
+        dialogo.destroy()
+        dibujar_moods()
+
+    botones = tk.Frame(dialogo)
+    botones.grid(row=3, column=0, columnspan=2, pady=10)
+    tk.Button(botones, text="Guardar", command=guardar).pack(side="left", padx=6)
+    tk.Button(botones, text="Cancelar", command=dialogo.destroy).pack(side="left", padx=6)
+    nombre.focus_set()
+    dialogo.grab_set()
+
+
+def dibujar_moods():
+    global boton_guardar_mood
+    for hijo in marco_moods.winfo_children():
+        hijo.destroy()
+    for i, mood in enumerate(moods.lista):
+        FilaMood(marco_moods, mood, i)
+    boton_guardar_mood = tk.Button(marco_moods, text="Guardar como mood", command=guardar_como_mood)
+    boton_guardar_mood.grid(row=len(moods.lista), column=0, padx=8, pady=6, sticky="w")
+
+
 ventana = tk.Tk()
 ventana.title("Luces WiFi")
 
@@ -395,6 +529,12 @@ marco_grupos = tk.LabelFrame(ventana, text="Grupos")
 marco_grupos.pack(padx=12, pady=(0, 12), fill="x")
 dibujar_grupos()
 
+# Moods arriba de las luces. Usan moods.json, nunca estado_luces.json
+moods = Moods()
+marco_moods = tk.LabelFrame(ventana, text="Moods")
+marco_moods.pack(padx=12, pady=(12, 0), fill="x", before=marco)
+dibujar_moods()
+
 barra = tk.Frame(ventana)
 barra.pack(pady=(0, 6))
 tk.Button(
@@ -408,8 +548,9 @@ tk.Button(
 
 mensaje = tk.Label(ventana, text="", anchor="w")
 mensaje.pack(padx=12, pady=(0, 10), fill="x")
-if grupos.aviso:
-    mensaje.config(text=grupos.aviso)
+avisos = [a for a in (grupos.aviso, moods.aviso) if a]
+if avisos:
+    mensaje.config(text=" · ".join(avisos))
 
 procesar_cola()
 ventana.mainloop()

@@ -1,4 +1,4 @@
-import json, math, os, re, subprocess, sys, time
+import colorsys, json, math, os, re, subprocess, sys, time
 
 import tinytuya
 
@@ -38,6 +38,33 @@ def escalar_color(color, porcentaje):
 def mil_a_porcentaje(valor, minimo):
     # Los valores Tuya van de 0 a 1000; la ventana usa porcentajes
     return max(minimo, min(100, round(int(valor) / 10)))
+
+
+def validar_estado(estado, blanco):
+    # Estado en formato común (el de los moods). Devuelve el estado o tira ValueError.
+    #   {"encendida": False}
+    #   {"encendida": True, "modo": "color", "color": [r, g, b], "brillo": 1-100}
+    #   {"encendida": True, "modo": "blanco", "temperatura": 0-100, "brillo": 1-100}
+    if not isinstance(estado, dict) or not isinstance(estado.get("encendida"), bool):
+        raise ValueError("falta prendida/apagada")
+    if not estado["encendida"]:
+        return estado
+    b = estado.get("brillo")
+    if not (isinstance(b, int) and 1 <= b <= 100):
+        raise ValueError("brillo inválido")
+    if estado.get("modo") == "color":
+        c = estado.get("color")
+        if not (isinstance(c, list) and len(c) == 3 and all(isinstance(x, int) and 0 <= x <= 255 for x in c)):
+            raise ValueError("color inválido")
+    elif estado.get("modo") == "blanco":
+        if not blanco:
+            raise ValueError("esta luz no tiene modo blanco")
+        t = estado.get("temperatura")
+        if not (isinstance(t, int) and 0 <= t <= 100):
+            raise ValueError("temperatura inválida")
+    else:
+        raise ValueError("modo inválido")
+    return estado
 
 
 class LuzMagic:
@@ -99,17 +126,32 @@ class LuzMagic:
         p = re.search(r"\b(ON|OFF)\b", salida)
         if not p:
             raise NoResponde()
-        controles = {"encendida": p.group(1) == "ON", "brillo": None}
+        controles = {"encendida": p.group(1) == "ON", "brillo": None, "modo": None, "color": None}
         m = re.search(r"Color: \((\d+), (\d+), (\d+)\)", salida)
         if m:
+            rgb = [int(x) for x in m.groups()]
             b = re.search(r"Brightness: (\d+)%", salida)
             if b:
                 brillo = int(b.group(1))
             else:
                 # Misma cuenta que brillo(): el canal más fuerte manda
-                brillo = round(max(int(x) for x in m.groups()) * 100 / 255)
+                brillo = round(max(rgb) * 100 / 255)
             controles["brillo"] = max(1, min(100, brillo))
+            controles["modo"] = "colour"
+            # El color a intensidad máxima: la intensidad ya va en el brillo
+            controles["color"] = escalar_color(rgb, 100)
         return controles
+
+    def aplicar_controles(self, estado):
+        # Lleva la luz a un estado en formato común (ver validar_estado)
+        validar_estado(estado, self.blanco)
+        if not estado["encendida"]:
+            self.apagar()
+            return
+        # Igual que restaurar(): color con el brillo ya aplicado y después prender
+        r, g, b = escalar_color(estado["color"], estado["brillo"])
+        self.color(r, g, b)
+        self.encender()
 
     def restaurar(self, estado):
         if estado["encendida"]:
@@ -216,7 +258,7 @@ class LuzTuya:
         if "20" not in dps:
             raise NoResponde()
         modo = dps.get("21")
-        controles = {"encendida": bool(dps["20"]), "brillo": None, "modo": modo, "temperatura": None}
+        controles = {"encendida": bool(dps["20"]), "brillo": None, "modo": modo, "temperatura": None, "color": None}
         try:
             if modo == "white" and "22" in dps:
                 controles["brillo"] = mil_a_porcentaje(dps["22"], 1)
@@ -226,7 +268,36 @@ class LuzTuya:
                 controles["temperatura"] = mil_a_porcentaje(dps["23"], 0)
         except (TypeError, ValueError):
             pass  # formato raro: esos controles quedan sin dato
+        try:
+            # El color a intensidad máxima, desde el tono (hhhh, 0-360) y la saturación (ssss, 0-1000)
+            h, s = int(dps["24"][0:4], 16), int(dps["24"][4:8], 16)
+            if len(dps["24"]) == 12 and h <= 360 and s <= 1000:
+                controles["color"] = [round(x * 255) for x in colorsys.hsv_to_rgb(h / 360, s / 1000, 1)]
+        except (KeyError, TypeError, ValueError):
+            pass
         return controles
+
+    def aplicar_controles(self, estado):
+        # Lleva la luz a un estado en formato común (ver validar_estado). Una sola orden.
+        validar_estado(estado, self.blanco)
+        if not estado["encendida"]:
+            self.apagar()
+            return
+
+        def poner(dev):
+            if not self._detectar(dev):
+                return {"Error": "No se pudo detectar la luz"}
+            # Por debajo del mínimo de la luz, tinytuya la apaga: no bajamos de ahí
+            minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
+            brillo = max(estado["brillo"], minimo)
+            if estado["modo"] == "blanco":
+                # Modo blanco + brillo (22) + temperatura (23) + prendida
+                return dev.set_white_percentage(brillo, estado["temperatura"])
+            # Modo color con tono y saturación exactos e intensidad = brillo (24) + prendida
+            h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
+            return dev.set_hsv(h, s, brillo / 100)
+
+        self._intentar(poner)
 
     def restaurar(self, estado):
         if not estado["encendida"]:
