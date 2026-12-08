@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./devices.json)",
+      "Edit(./devices.json)",
+      "Read(./snapshot.json)",
+      "Read(./estado_luces.json)"
+    ]
+  }
+}
