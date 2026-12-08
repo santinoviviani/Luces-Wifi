@@ -65,15 +65,17 @@ def leer_para_mood(luces):
 class Moods:
     """Los moods guardados: nombre de cada luz y su estado, sin claves."""
 
-    def __init__(self, archivo=ARCHIVO_MOODS):
+    def __init__(self, archivo=ARCHIVO_MOODS, iniciales=None):
         self.archivo = archivo
+        self.iniciales = iniciales or []  # la demo trae los suyos; la app real arranca sin moods
         self.aviso = None  # texto para mostrar si hubo un problema al cargar
         self._roto = False  # el archivo existe pero no se pudo leer
         self.lista = self._cargar()
 
     def _cargar(self):
         if not os.path.exists(self.archivo):
-            return []  # sin moods hasta que guardes el primero
+            # sin moods (o los de la demo) hasta que guardes el primero
+            return [{"nombre": m["nombre"], "luces": dict(m["luces"])} for m in self.iniciales]
         try:
             with open(self.archivo, encoding="utf-8") as f:
                 datos = json.load(f)

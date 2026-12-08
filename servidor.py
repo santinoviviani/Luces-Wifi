@@ -40,8 +40,13 @@ def crear_app(demo=False, token=None):
     CANDADO_GRUPOS = threading.Lock()
 
     nombres = [luz.nombre for luz in LUCES]
-    grupos = Grupos(nombres, archivo=archivo_grupos) if archivo_grupos else Grupos(nombres)
-    moods = Moods(archivo=archivo_moods) if archivo_moods else Moods()
+    if demo:
+        # La demo arranca con su grupo y sus moods de ejemplo (en la carpeta temporal)
+        grupos = Grupos(nombres, archivo=archivo_grupos, iniciales=luces_lib.GRUPOS_INICIALES)
+        moods = Moods(archivo=archivo_moods, iniciales=luces_lib.MOODS_INICIALES)
+    else:
+        grupos = Grupos(nombres)
+        moods = Moods()
     CANDADO_MOODS = threading.Lock()
 
     class ConCandado:

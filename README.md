@@ -1,5 +1,9 @@
 # Luces WiFi
 
+![Ventana de Luces WiFi con tarjetas de luces en naranja, blanco cálido y turquesa, una con las barras de tono y saturación abiertas, una luz apagada, otra que no responde, un grupo abajo y los moods como círculos a la izquierda](docs/captura.png)
+
+*Captura del modo demo (`python app.py --demo`), con luces simuladas.*
+
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas.
 Sin anuncios, sin cuentas para usarla y por la red local: las órdenes van directo
 de la compu a cada luz, sin pasar por la nube. (La cuenta de Tuya se usa una sola

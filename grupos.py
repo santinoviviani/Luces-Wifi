@@ -13,9 +13,10 @@ GRUPOS_INICIALES = [{"nombre": "Pieza", "luces": ["Velador", "Techo", "Cama"]}]
 class Grupos:
     """Los grupos guardados: solo nombres de grupos y de luces, sin claves."""
 
-    def __init__(self, luces_conocidas, archivo=ARCHIVO_GRUPOS):
+    def __init__(self, luces_conocidas, archivo=ARCHIVO_GRUPOS, iniciales=None):
         self.luces_conocidas = list(luces_conocidas)
         self.archivo = archivo
+        self.iniciales = GRUPOS_INICIALES if iniciales is None else iniciales  # la demo trae los suyos
         self.aviso = None  # texto para mostrar si hubo un problema al cargar
         self._roto = False  # el archivo existe pero no se pudo leer
         self.lista = self._cargar()
@@ -24,7 +25,7 @@ class Grupos:
 
     def _cargar(self):
         if not os.path.exists(self.archivo):
-            lista = [dict(g, luces=list(g["luces"])) for g in GRUPOS_INICIALES]
+            lista = [dict(g, luces=list(g["luces"])) for g in self.iniciales]
             try:
                 self._escribir(lista)
             except OSError:
@@ -41,7 +42,7 @@ class Grupos:
             # No lo pisamos ahora: se respalda en .bak al guardar el primer cambio
             self._roto = True
             self.aviso = "grupos.json no se pudo leer: arranco con el grupo Pieza"
-            return [dict(g, luces=list(g["luces"])) for g in GRUPOS_INICIALES]
+            return [dict(g, luces=list(g["luces"])) for g in self.iniciales]
         return lista
 
     def _escribir(self, lista):

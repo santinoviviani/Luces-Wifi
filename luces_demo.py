@@ -109,9 +109,26 @@ class LuzDemo:
         return e
 
 
+# Nombres genéricos de ejemplo: no son los de las luces reales (la demo sirve
+# también para capturas que se suben al repo)
 LUCES = [
-    LuzDemo("Cama", color=(255, 57, 9), brillo=100),
-    LuzDemo("Velador", blanco=True, modo="white", brillo=60, temperatura=20),
-    LuzDemo("Techo", encendida=False, color=(180, 60, 255), brillo=40),
-    LuzDemo("Living (demo)", responde=False),
+    LuzDemo("Lámpara", color=(255, 57, 9), brillo=100),
+    LuzDemo("Escritorio", blanco=True, modo="white", brillo=60, temperatura=20),
+    LuzDemo("Repisa", color=(0, 210, 190), brillo=70),
+    LuzDemo("Tira LED", encendida=False, color=(180, 60, 255), brillo=40),
+    LuzDemo("Balcón (demo)", responde=False),
+]
+
+# Con qué arranca la demo si todavía no hay grupos ni moods guardados (en la carpeta temporal)
+GRUPOS_INICIALES = [{"nombre": "Sala", "luces": ["Lámpara", "Repisa", "Tira LED"]}]
+MOODS_INICIALES = [
+    {"nombre": "Noche", "luces": {
+        "Lámpara": {"encendida": True, "modo": "color", "color": [255, 57, 9], "brillo": 30},
+        "Escritorio": {"encendida": False},
+        "Repisa": {"encendida": False},
+        "Tira LED": {"encendida": False},
+    }},
+    {"nombre": "Lectura", "luces": {
+        "Escritorio": {"encendida": True, "modo": "blanco", "temperatura": 90, "brillo": 100},
+    }},
 ]
