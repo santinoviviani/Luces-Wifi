@@ -126,7 +126,34 @@ class Fila:
         self.estado.grid(row=numero, column=1)
         tk.Button(padre, text="Prender", command=self.prender).grid(row=numero, column=2, padx=2)
         tk.Button(padre, text="Apagar", command=self.apagar).grid(row=numero, column=3, padx=2)
-        tk.Button(padre, text="Color", command=self.elegir_color).grid(row=numero, column=4, padx=2)
+        # Zona de color: el botón Color y, si la luz tiene blanco, el selector y la temperatura
+        zona = tk.Frame(padre)
+        zona.grid(row=numero, column=4, padx=2)
+        self.boton_color = tk.Button(zona, text="Color", command=self.elegir_color)
+        self.boton_color.pack(side="left")
+        if luz.blanco:
+            # Arranca en Color porque todavía no leemos el modo real al abrir
+            self.modo = tk.StringVar(value="colour")
+            selector = tk.Frame(zona)
+            selector.pack(side="left", before=self.boton_color, padx=(0, 6))
+            for texto, valor in (("Blanco", "white"), ("Color", "colour")):
+                tk.Radiobutton(
+                    selector, text=texto, value=valor, variable=self.modo,
+                    indicatoron=False, width=7, command=self.cambiar_modo,
+                ).pack(side="left")
+            # Izquierda = cálida (0), derecha = fría (100)
+            self.deslizador_temp = tk.Scale(
+                zona, from_=0, to=100, orient="horizontal", length=120,
+                label="Cálida ← → Fría", showvalue=False,
+            )
+            self.deslizador_temp.set(50)
+            self.deslizador_temp.bind("<ButtonRelease-1>", lambda evento: self.cambiar_temperatura())
+        # Arranca en 100 porque todavía no leemos el estado real al abrir
+        self.deslizador = tk.Scale(padre, from_=1, to=100, orient="horizontal", length=120, label="Brillo")
+        self.deslizador.set(100)
+        self.deslizador.grid(row=numero, column=5, padx=(8, 2))
+        # Mandamos la orden al soltar, no en cada paso del arrastre
+        self.deslizador.bind("<ButtonRelease-1>", lambda evento: self.cambiar_brillo())
 
     def accion(self, trabajo, texto_ok):
         self.estado.config(text="...")
@@ -147,6 +174,24 @@ class Fila:
             return
         r, g, b = (int(x) for x in elegido[0])
         self.accion(lambda: self.luz.color(r, g, b), f"Color {r},{g},{b}")
+
+    def cambiar_modo(self):
+        if self.modo.get() == "white":
+            self.boton_color.pack_forget()
+            self.deslizador_temp.pack(side="left")
+            self.accion(self.luz.modo_blanco, "Modo blanco")
+        else:
+            self.deslizador_temp.pack_forget()
+            self.boton_color.pack(side="left")
+            self.accion(self.luz.modo_color, "Modo color")
+
+    def cambiar_temperatura(self):
+        p = self.deslizador_temp.get()
+        self.accion(lambda: self.luz.temperatura(p), f"Blanco {p}% frío")
+
+    def cambiar_brillo(self):
+        p = self.deslizador.get()
+        self.accion(lambda: self.luz.brillo(p), f"Brillo {p}%")
 
 
 ventana = tk.Tk()

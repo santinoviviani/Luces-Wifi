@@ -1,4 +1,4 @@
-import json, os, re, subprocess, sys, time
+import json, math, os, re, subprocess, sys, time
 
 import tinytuya
 
@@ -13,7 +13,25 @@ class NoResponde(Exception):
     pass
 
 
+def validar_brillo(porcentaje):
+    porcentaje = int(porcentaje)
+    if not 1 <= porcentaje <= 100:
+        raise ValueError("El brillo va de 1 a 100")
+    return porcentaje
+
+
+def escalar_color(color, porcentaje):
+    # Lleva el canal más fuerte al porcentaje pedido y los otros en proporción
+    mayor = max(color)
+    if mayor == 0:
+        color, mayor = (255, 255, 255), 255
+    factor = porcentaje * 255 / 100 / mayor
+    return [min(255, round(c * factor)) for c in color]
+
+
 class LuzMagic:
+    blanco = False  # solo color
+
     def __init__(self, nombre, ip):
         self.nombre = nombre
         self.ip = ip
@@ -46,14 +64,26 @@ class LuzMagic:
         m = re.search(r"\b(ON|OFF)\b.*?Color: \((\d+), (\d+), (\d+)\)", salida)
         if not m:
             raise NoResponde()
-        return {
+        estado = {
             "encendida": m.group(1) == "ON",
             "color": [int(m.group(2)), int(m.group(3)), int(m.group(4))],
         }
+        b = re.search(r"Brightness: (\d+)%", salida)
+        if b:
+            estado["brillo"] = max(1, min(100, int(b.group(1))))
+        return estado
+
+    def brillo(self, porcentaje):
+        porcentaje = validar_brillo(porcentaje)
+        r, g, b = escalar_color(self.leer_estado()["color"], porcentaje)
+        self.color(r, g, b)
 
     def restaurar(self, estado):
         if estado["encendida"]:
             r, g, b = estado["color"]
+            # Estados guardados antes del brillo no tienen "brillo": van como antes
+            if "brillo" in estado:
+                r, g, b = escalar_color(estado["color"], estado["brillo"])
             self.color(r, g, b)
             self.encender()
         else:
@@ -61,9 +91,10 @@ class LuzMagic:
 
 
 class LuzTuya:
-    def __init__(self, nombre, nombre_json, version):
+    def __init__(self, nombre, nombre_json, version, blanco=False):
         self.nombre = nombre
         self.version = version
+        self.blanco = blanco  # True si además de color tiene modo blanco
         with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
         self.datos = (d["id"], d["ip"], d["key"])
@@ -90,6 +121,49 @@ class LuzTuya:
 
     def color(self, r, g, b):
         self._intentar(lambda dev: dev.set_colour(r, g, b))
+
+    @staticmethod
+    def _detectar(dev):
+        # Las funciones en porcentaje necesitan saber los rangos de la luz
+        if not dev.bulb_configured:
+            dev.detect_bulb()
+        return dev.bulb_configured
+
+    def brillo(self, porcentaje):
+        porcentaje = validar_brillo(porcentaje)
+
+        def poner(dev):
+            # tinytuya respeta el modo: en blanco cambia el brillo del blanco,
+            # en color baja o sube la intensidad sin cambiar el tono
+            if not self._detectar(dev):
+                return {"Error": "No se pudo detectar la luz"}
+            # Por debajo del mínimo de la luz, tinytuya la apaga: no bajamos de ahí
+            minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
+            return dev.set_brightness_percentage(max(porcentaje, minimo))
+
+        self._intentar(poner)
+
+    def modo_blanco(self):
+        # DPS 21 = "white": vuelve a la temperatura (23) y brillo (22) que tenía
+        self._intentar(lambda dev: dev.set_mode("white"))
+
+    def modo_color(self):
+        # DPS 21 = "colour": vuelve al último color guardado en la luz (24)
+        self._intentar(lambda dev: dev.set_mode("colour"))
+
+    def temperatura(self, porcentaje):
+        # 0 = lo más cálido, 100 = lo más frío (DPS 23 de Tuya: 0 cálido, 1000 frío).
+        # También pone la luz en modo blanco.
+        porcentaje = int(porcentaje)
+        if not 0 <= porcentaje <= 100:
+            raise ValueError("La temperatura va de 0 a 100")
+
+        def poner(dev):
+            if not self._detectar(dev):
+                return {"Error": "No se pudo detectar la luz"}
+            return dev.set_colourtemp_percentage(porcentaje)
+
+        self._intentar(poner)
 
     def leer_estado(self):
         resp = self._intentar(lambda dev: dev.status())
@@ -127,6 +201,6 @@ class LuzTuya:
 
 LUCES = [
     LuzMagic("Magic Home", MAGIC_IP),
-    LuzTuya("Velador", "velador", 3.4),
+    LuzTuya("Velador", "velador", 3.4, blanco=True),
     LuzTuya("Techo", "Smart Music Strip Light", 3.3),
 ]
