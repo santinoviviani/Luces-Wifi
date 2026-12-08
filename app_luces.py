@@ -1,4 +1,4 @@
-import json, os, queue, re, subprocess, sys, threading
+import json, os, queue, re, subprocess, sys, threading, time
 import tkinter as tk
 from tkinter import colorchooser
 from concurrent.futures import ThreadPoolExecutor
@@ -54,48 +54,49 @@ class LuzMagic:
             "encendida": m.group(1) == "ON",
             "color": [int(m.group(2)), int(m.group(3)), int(m.group(4))],
         }
+
     def restaurar(self, estado):
-        if not estado["encendida"]:
+        if estado["encendida"]:
+            r, g, b = estado["color"]
+            self.color(r, g, b)
+            self.encender()
+        else:
             self.apagar()
-            return
-        self.encender()
-        dps = estado["dps"]
-        for clave in ("24", "23", "22", "21"):
-            if clave in dps:
-                try:
-                    self.dev.set_value(clave, dps[clave])
-                except Exception:
-                    pass
 
 
 class LuzTuya:
     def __init__(self, nombre, nombre_json, version):
         self.nombre = nombre
+        self.version = version
         with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
-        self.dev = tinytuya.BulbDevice(d["id"], d["ip"], d["key"])
-        self.dev.set_version(version)
-        for metodo, valor in (("set_socketTimeout", 5), ("set_socketRetryLimit", 3)):
-            if hasattr(self.dev, metodo):
-                getattr(self.dev, metodo)(valor)
+        self.datos = (d["id"], d["ip"], d["key"])
 
-    @staticmethod
-    def _chequear(resp):
-        if isinstance(resp, dict) and "Error" in resp:
-            raise NoResponde()
-        return resp
+    def _nuevo(self):
+        dev = tinytuya.BulbDevice(*self.datos)
+        dev.set_version(self.version)
+        return dev
+
+    def _intentar(self, funcion):
+        # La luz puede tardar en despertar: hasta 3 intentos con pausa
+        for _ in range(3):
+            resp = funcion(self._nuevo())
+            if not (isinstance(resp, dict) and "Error" in resp):
+                return resp
+            time.sleep(1)
+        raise NoResponde()
 
     def encender(self):
-        self._chequear(self.dev.turn_on())
+        self._intentar(lambda dev: dev.turn_on())
 
     def apagar(self):
-        self._chequear(self.dev.turn_off())
+        self._intentar(lambda dev: dev.turn_off())
 
     def color(self, r, g, b):
-        self._chequear(self.dev.set_colour(r, g, b))
+        self._intentar(lambda dev: dev.set_colour(r, g, b))
 
     def leer_estado(self):
-        resp = self._chequear(self.dev.status())
+        resp = self._intentar(lambda dev: dev.status())
         dps = resp.get("dps", {})
         return {
             "encendida": bool(dps.get("20")),
@@ -106,11 +107,26 @@ class LuzTuya:
         if not estado["encendida"]:
             self.apagar()
             return
-        dps = estado["dps"]
-        for clave in ("24", "23", "22", "21"):
-            if clave in dps:
-                self._chequear(self.dev.set_value(clave, dps[clave]))
         self.encender()
+        dps = estado["dps"]
+        modo = dps.get("21")
+        if modo == "colour":
+            pasos = ("24",)
+        elif modo == "white":
+            pasos = ("23", "22")
+        else:
+            pasos = ()
+        for clave in pasos:
+            if clave in dps:
+                try:
+                    self._intentar(lambda dev, c=clave: dev.set_value(c, dps[c]))
+                except NoResponde:
+                    pass
+        if "21" in dps:
+            try:
+                self._intentar(lambda dev: dev.set_value("21", dps["21"]))
+            except NoResponde:
+                pass
 
 
 LUCES = [
@@ -220,7 +236,7 @@ def accion_todas(trabajo, texto_inicio, texto_ok):
         elif error is not None:
             mensaje.config(text="Error inesperado")
         elif fallaron:
-               mensaje.config(text="Problemas: " + ", ".join(fallaron))
+            mensaje.config(text="Problemas: " + ", ".join(fallaron))
         else:
             mensaje.config(text=texto_ok)
 
