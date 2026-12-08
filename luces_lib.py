@@ -278,7 +278,11 @@ class LuzTuya:
         return controles
 
     def aplicar_controles(self, estado):
-        # Lleva la luz a un estado en formato común (ver validar_estado). Una sola orden.
+        # Lleva la luz a un estado en formato común (ver validar_estado).
+        # Orden para que no se vea un destello en blanco (u otro modo) antes del color:
+        #   1. modo + color/temperatura + brillo, todo junto y SIN prender
+        #   2. prender (la luz arranca ya con el estado del mood)
+        #   3. los mismos valores otra vez, por si la luz ignoró el paso 1 por estar apagada
         validar_estado(estado, self.blanco)
         if not estado["encendida"]:
             self.apagar()
@@ -287,15 +291,30 @@ class LuzTuya:
         def poner(dev):
             if not self._detectar(dev):
                 return {"Error": "No se pudo detectar la luz"}
+            dp, maximo = dev.dpset, dev.dpset["value_max"]
             # Por debajo del mínimo de la luz, tinytuya la apaga: no bajamos de ahí
-            minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
+            minimo = math.ceil(dp["value_min"] * 100 / maximo)
             brillo = max(estado["brillo"], minimo)
             if estado["modo"] == "blanco":
-                # Modo blanco + brillo (22) + temperatura (23) + prendida
-                return dev.set_white_percentage(brillo, estado["temperatura"])
-            # Modo color con tono y saturación exactos e intensidad = brillo (24) + prendida
-            h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
-            return dev.set_hsv(h, s, brillo / 100)
+                valores = {
+                    dp["mode"]: "white",                                   # DPS 21
+                    dp["brightness"]: int(maximo * brillo // 100),         # DPS 22
+                    dp["colourtemp"]: int(maximo * estado["temperatura"] // 100),  # DPS 23
+                }
+            else:
+                # Tono y saturación exactos; la intensidad es el brillo (DPS 24)
+                h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
+                valores = {
+                    dp["mode"]: "colour",                                  # DPS 21
+                    dp["colour"]: dev.hsv_to_hexvalue(h, s, brillo / 100, dp["value_hexformat"]),
+                }
+            valores = {k: v for k, v in valores.items() if k}  # sin lo que la luz no tiene
+            for paso in (lambda: dev.set_multiple_values(valores), dev.turn_on,
+                         lambda: dev.set_multiple_values(valores)):
+                resp = paso()
+                if isinstance(resp, dict) and "Error" in resp:
+                    return resp
+            return resp
 
         self._intentar(poner)
 

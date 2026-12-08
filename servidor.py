@@ -23,11 +23,13 @@ def crear_app(demo=False, token=None):
         import luces_demo
         sys.modules["luces_lib"] = luces_demo
         archivo_grupos = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_grupos.json")
+        archivo_moods = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_moods.json")
     else:
-        archivo_grupos = None
+        archivo_grupos = archivo_moods = None
 
     import luces_lib
     from grupos import Grupos, accion_grupo
+    from moods import Moods, aplicar_mood, leer_para_mood
 
     LUCES = luces_lib.LUCES
     NoResponde = luces_lib.NoResponde
@@ -39,6 +41,26 @@ def crear_app(demo=False, token=None):
 
     nombres = [luz.nombre for luz in LUCES]
     grupos = Grupos(nombres, archivo=archivo_grupos) if archivo_grupos else Grupos(nombres)
+    moods = Moods(archivo=archivo_moods) if archivo_moods else Moods()
+    CANDADO_MOODS = threading.Lock()
+
+    class ConCandado:
+        # moods.py habla directo con cada luz: así pasa por el candado de esa luz
+        def __init__(self, luz):
+            self.luz = luz
+            self.nombre = luz.nombre
+            self.blanco = bool(getattr(luz, "blanco", False))
+
+        def leer_controles(self):
+            with CANDADOS[self.nombre]:
+                return self.luz.leer_controles()
+
+        def aplicar_controles(self, estado):
+            with CANDADOS[self.nombre]:
+                self.luz.aplicar_controles(estado)
+
+    ENVUELTAS = [ConCandado(luz) for luz in LUCES]
+    ENVUELTAS_POR_NOMBRE = {e.nombre: e for e in ENVUELTAS}
 
     app = Flask(__name__, static_folder=WEB, static_url_path="")
     app.config["TOKEN"] = token or secrets.token_urlsafe(24)
@@ -267,6 +289,90 @@ def crear_app(demo=False, token=None):
 
         fallas, salteadas = accion_grupo(luces, orden, necesita_color=accion == "color")
         return jsonify(fallas=fallas, salteadas=salteadas, desconocidas=desconocidas)
+
+    # ---------- moods ----------
+    # moods.json usa un formato común (ver luces_lib.validar_estado). No toca estado_luces.json.
+
+    def mood_publico(m):
+        # "faltan": luces que el mood nombra pero ya no existen (se aplica igual con las demás)
+        return {"nombre": m["nombre"], "luces": m["luces"],
+                "faltan": [n for n in m["luces"] if n not in POR_NOMBRE]}
+
+    def lista_moods():
+        return [mood_publico(m) for m in moods.lista]
+
+    @app.get("/api/moods")
+    def ver_moods():
+        with CANDADO_MOODS:
+            return jsonify(moods=lista_moods(), aviso=moods.aviso)
+
+    @app.get("/api/moods/lectura")
+    def lectura_para_mood():
+        # Lee todas las luces a la vez para el diálogo "Guardar mood"
+        return jsonify([
+            {"nombre": luz.nombre, "estado": estado, "texto": texto}
+            for luz, estado, texto in leer_para_mood(ENVUELTAS)
+        ])
+
+    def cambiar_moods(funcion):
+        datos = request.get_json(silent=True) or {}
+        with CANDADO_MOODS:
+            try:
+                funcion(datos)
+            except LookupError:
+                return error("Mood desconocido", 404)
+            except ValueError as e:
+                return error(str(e), 400)
+            except OSError:
+                return error("No se pudo guardar moods.json", 500)
+            return jsonify(moods=lista_moods())
+
+    def exigir_mood(nombre):
+        if moods.buscar(nombre) is None:
+            raise LookupError()
+
+    @app.post("/api/moods/crear")
+    def crear_mood():
+        def crear(d):
+            luces = d.get("luces")
+            if not isinstance(luces, dict):
+                raise ValueError("Elegí al menos una luz")
+            # La página manda los estados que leyó: se revisan antes de guardarlos
+            for nombre, estado in luces.items():
+                if nombre not in POR_NOMBRE:
+                    raise ValueError(f"No existe la luz {nombre}")
+                try:
+                    luces_lib.validar_estado(estado, bool(getattr(POR_NOMBRE[nombre], "blanco", False)))
+                except ValueError as e:
+                    raise ValueError(f"{nombre}: {e}")
+            moods.crear(str(d.get("nombre", "")), luces)
+        return cambiar_moods(crear)
+
+    @app.post("/api/moods/renombrar")
+    def renombrar_mood():
+        def renombrar(d):
+            exigir_mood(d.get("actual"))
+            moods.renombrar(d["actual"], str(d.get("nombre", "")))
+        return cambiar_moods(renombrar)
+
+    @app.post("/api/moods/borrar")
+    def borrar_mood():
+        def borrar(d):
+            exigir_mood(d.get("nombre"))
+            moods.borrar(d["nombre"])
+        return cambiar_moods(borrar)
+
+    @app.post("/api/moods/aplicar")
+    def aplicar():
+        datos = request.get_json(silent=True) or {}
+        with CANDADO_MOODS:
+            mood = moods.buscar(datos.get("nombre"))
+            mood = {"nombre": mood["nombre"], "luces": dict(mood["luces"])} if mood else None
+        if mood is None:
+            return error("Mood desconocido", 404)
+        # Las luces que faltan se saltean: el mood se aplica igual con las demás
+        fallas, desconocidas = aplicar_mood(mood, ENVUELTAS_POR_NOMBRE)
+        return jsonify(fallas=fallas, faltan=desconocidas)
 
     return app
 

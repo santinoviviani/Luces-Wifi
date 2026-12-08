@@ -3,5 +3,32 @@
 - Lenguaje: Python 3
 - Es una app personal para controlar luces wifi en mi red local
 - Librerías previstas: flux_led (Magic Home) y tinytuya (SmartLife)
-- Nunca subir claves, tokens ni contraseñas al repo
-- Cambios chicos, un commit por tarea
+- La spec de la versión actual está en SPEC.md
+
+## Reglas fijas (siempre)
+
+- Nunca abrir, leer, editar ni mostrar devices.json, snapshot.json, estado_luces.json, grupos.json ni moods.json: tienen claves o datos privados. Si hace falta saber su formato, preguntarme.
+- Nunca hacer commit ni push: los hago yo con GitHub Desktop.
+- No ejecutar comandos que manden órdenes a las luces reales: las pruebo yo. Para probar, usar --demo (luces simuladas).
+- Nunca escribir claves, IDs ni IPs en el código ni en la salida.
+- Antes de modificar código, explicar el plan en pocas líneas y esperar mi OK.
+- Cambios chicos, uno por vez. Decirme qué probaste y qué no.
+- Si algo no cuadra entre el pedido, la spec y el código, preguntar en vez de suponer.
+- Pedir permiso antes de instalar cualquier paquete y decirme cuál es.
+
+## Estructura de archivos
+
+- `app.py`: punto de entrada. Abre la interfaz web en una ventana propia de Edge (modo app).
+- `servidor.py`: servidor local (solo 127.0.0.1) que sirve la carpeta `web/` y habla con las luces.
+- `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`).
+- `luces_lib.py`: control de las luces reales (lee devices.json).
+- `luces_demo.py`: luces simuladas; no lee devices.json ni manda nada a la red.
+- `grupos.py`, `moods.py`: grupos de luces y moods (se guardan en grupos.json y moods.json).
+- `app_luces.py`: interfaz anterior de escritorio (tkinter).
+- `diagnostico*.py`, `prueba_velador.py`: scripts sueltos de prueba que hablan con luces reales. No ejecutarlos.
+- Archivos con datos privados (en .gitignore, no abrir): devices.json, snapshot.json, estado_luces.json, grupos.json, moods.json.
+
+## Cómo se prueba
+
+- `python app.py --demo`: luces simuladas. Es lo único que puede ejecutar el agente.
+- `python app.py`: luces reales. Lo ejecuto yo.

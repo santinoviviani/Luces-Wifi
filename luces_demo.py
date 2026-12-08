@@ -14,6 +14,30 @@ class SinColor(NoResponde):
     pass
 
 
+def validar_estado(estado, blanco):
+    # Igual que luces_lib.validar_estado (acá no se importa luces_lib: leería devices.json)
+    if not isinstance(estado, dict) or not isinstance(estado.get("encendida"), bool):
+        raise ValueError("falta prendida/apagada")
+    if not estado["encendida"]:
+        return estado
+    b = estado.get("brillo")
+    if not (isinstance(b, int) and 1 <= b <= 100):
+        raise ValueError("brillo inválido")
+    if estado.get("modo") == "color":
+        c = estado.get("color")
+        if not (isinstance(c, list) and len(c) == 3 and all(isinstance(x, int) and 0 <= x <= 255 for x in c)):
+            raise ValueError("color inválido")
+    elif estado.get("modo") == "blanco":
+        if not blanco:
+            raise ValueError("esta luz no tiene modo blanco")
+        t = estado.get("temperatura")
+        if not (isinstance(t, int) and 0 <= t <= 100):
+            raise ValueError("temperatura inválida")
+    else:
+        raise ValueError("modo inválido")
+    return estado
+
+
 class LuzDemo:
     tiene_color = True
 
@@ -61,6 +85,16 @@ class LuzDemo:
 
     def temperatura(self, porcentaje):
         self._cambiar(encendida=True, modo="white", temperatura=int(porcentaje))
+
+    def aplicar_controles(self, estado):
+        # Como en luces_lib: estado en formato común
+        validar_estado(estado, self.blanco)
+        if not estado["encendida"]:
+            self.apagar()
+        elif estado["modo"] == "blanco":
+            self._cambiar(encendida=True, modo="white", brillo=estado["brillo"], temperatura=estado["temperatura"])
+        else:
+            self._cambiar(encendida=True, modo="colour", brillo=estado["brillo"], color=list(estado["color"]))
 
     def leer_controles(self):
         self._esperar()

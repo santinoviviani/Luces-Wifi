@@ -46,6 +46,10 @@ const luces = []; // {id, nombre, blanco, tieneColor, controles, pedido, estado,
 let grupos = [];
 const avisoGrupo = {}; // nombre del grupo -> texto
 const pedidoGrupo = {}; // nombre del grupo -> valores puestos mientras la orden está en camino
+let moods = [];
+let moodAplicando = null; // nombre del mood que se está aplicando
+let moodActivo = null; // último mood aplicado sin fallas (se resalta hasta que toques otra cosa)
+let leyendoParaMood = false;
 let arrastrando = null; // deslizante que se está moviendo: no redibujamos su tarjeta
 const pendientes = new Set();
 
@@ -241,6 +245,7 @@ async function leerLuz(luz) {
 }
 
 async function ordenLuz(luz, accion, datos = {}) {
+  soltarMoodActivo();
   luz.version++;
   const version = luz.version;
   luz.pedido = { ...luz.pedido, ...pedidoDe(accion, datos) }; // el control queda donde lo pusiste
@@ -344,6 +349,7 @@ async function cargarGrupos() {
 
 async function ordenGrupo(g, accion, datos = {}) {
   const suyas = lucesDeGrupo(g);
+  soltarMoodActivo();
   avisoGrupo[g.nombre] = "…";
   // El grupo y sus luces muestran el valor que pusiste mientras la orden está en camino
   const pedidoLuz = pedidoDe(accion, datos);
@@ -375,6 +381,227 @@ async function ordenGrupo(g, accion, datos = {}) {
   // Cómo quedó cada luz: la lectura reemplaza lo pedido (si una falló, vuelve a su valor real)
   suyas.forEach(leerLuz);
 }
+
+// ---------- moods ----------
+
+const ICONO_SUMAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
+// Color con el que se ve una luz dentro de un mood (formato común de moods.json)
+function colorDeEstado(e) {
+  if (!e || !e.encendida) return [74, 74, 79];
+  if (e.modo === "blanco") return colorDeLuz({ modo: "white", temperatura: e.temperatura });
+  return e.color;
+}
+
+function fondoCirculo(m) {
+  const colores = [...new Set(Object.values(m.luces).map((e) => String(colorDeEstado(e))))].map((c) => c.split(",").map(Number));
+  if (colores.length === 1) {
+    const c = colores[0];
+    return `radial-gradient(circle at 35% 30%, rgb(${mezclar(c, [255, 255, 255], 0.45)}), rgb(${c}) 70%)`;
+  }
+  const paradas = colores.map((c) => `rgb(${c})`);
+  return `conic-gradient(from 210deg, ${paradas.join(", ")}, ${paradas[0]})`;
+}
+
+// Lo que se ve en la tarjeta de una luz mientras se aplica el mood
+function pedidoDeEstado(e) {
+  if (!e.encendida) return { encendida: false };
+  if (e.modo === "blanco") return { encendida: true, modo: "white", temperatura: e.temperatura, brillo: e.brillo };
+  return { encendida: true, modo: "colour", color: e.color, brillo: e.brillo };
+}
+
+function resumenEstado(e) {
+  if (!e.encendida) return "apagada";
+  if (e.modo === "blanco") return `blanco, ${e.brillo}%`;
+  return `color, ${e.brillo}%`;
+}
+
+function htmlMood(m, i) {
+  const aplicando = moodAplicando === m.nombre;
+  const clases = ["mood", moodActivo === m.nombre ? "activo" : "", aplicando ? "aplicando" : ""].join(" ");
+  let estado = "";
+  if (aplicando) estado = '<span class="mood-estado">Aplicando…</span>';
+  else if (m.faltan.length) estado = `<span class="mood-estado falta">Falta: ${esc(m.faltan.join(", "))}</span>`;
+  return `
+    <article class="${clases}" data-mood="${i}">
+      <button class="mood-boton" data-accion="mood-aplicar" ${moodAplicando ? "disabled" : ""}
+              aria-label="Aplicar el mood ${esc(m.nombre)}">
+        <span class="mood-circulo" style="background: ${fondoCirculo(m)}" aria-hidden="true"></span>
+        <span class="mood-nombre">${esc(m.nombre)}</span>
+        ${estado}
+      </button>
+      <button class="redondo mood-mas" data-accion="mood-editar" title="Renombrar o borrar"
+              aria-label="Editar el mood ${esc(m.nombre)}">${ICONO_MAS}</button>
+    </article>`;
+}
+
+function dibujarMoods() {
+  const nuevo = `
+    <article class="mood nuevo">
+      <button class="mood-boton" data-accion="mood-nuevo" ${leyendoParaMood ? "disabled" : ""}>
+        <span class="mood-circulo" aria-hidden="true">${ICONO_SUMAR}</span>
+        <span class="mood-nombre">${leyendoParaMood ? "Leyendo luces…" : "Guardar mood"}</span>
+      </button>
+    </article>`;
+  document.getElementById("moods").innerHTML = moods.map(htmlMood).join("") + nuevo;
+}
+
+function resultadoMoods(texto) {
+  document.getElementById("resultado-moods").textContent = texto;
+}
+
+function soltarMoodActivo() {
+  if (moodActivo === null) return;
+  moodActivo = null;
+  dibujarMoods();
+}
+
+async function cargarMoods() {
+  const aviso = document.getElementById("aviso-moods");
+  try {
+    const r = await api("/api/moods");
+    moods = r.moods;
+    aviso.hidden = !r.aviso;
+    aviso.textContent = r.aviso || "";
+  } catch (e) {
+    aviso.hidden = false;
+    aviso.textContent = "No se pudieron cargar los moods: " + e.message;
+  }
+  dibujarMoods();
+}
+
+async function aplicarMood(m) {
+  moodAplicando = m.nombre;
+  moodActivo = null;
+  resultadoMoods("");
+  dibujarMoods();
+  // Las tarjetas de sus luces muestran enseguida los valores del mood
+  const afectadas = luces.filter((l) => m.luces[l.nombre]);
+  afectadas.forEach((l) => {
+    l.version++;
+    if (l.controles) l.pedido = { ...l.pedido, ...pedidoDeEstado(m.luces[l.nombre]) };
+    l.estado = "consultando";
+    l.aviso = "";
+    dibujarLuz(l);
+  });
+  dibujarGrupos();
+  try {
+    const r = await api("/api/moods/aplicar", { nombre: m.nombre });
+    const partes = [];
+    if (r.fallas.length) partes.push("Falló: " + r.fallas.join(", "));
+    if (r.faltan.length) partes.push("Falta: " + r.faltan.join(", ") + " (se aplicó con las demás)");
+    resultadoMoods(partes.length ? `${m.nombre}: ${partes.join(" · ")}` : `${m.nombre} aplicado`);
+    if (!r.fallas.length) moodActivo = m.nombre;
+  } catch (e) {
+    resultadoMoods(`${m.nombre}: ${e.message}`);
+  }
+  moodAplicando = null;
+  dibujarMoods();
+  afectadas.forEach(leerLuz); // cómo quedó cada luz (si una falló, vuelve a su valor real)
+}
+
+// Guardar mood: primero se leen las luces, después se elige cuáles entran
+
+const dialogoMood = document.getElementById("dialogo-mood");
+let lecturasMood = [];
+
+async function empezarGuardarMood() {
+  leyendoParaMood = true;
+  resultadoMoods("");
+  dibujarMoods();
+  try {
+    lecturasMood = await api("/api/moods/lectura");
+    abrirDialogoMood();
+  } catch (e) {
+    resultadoMoods("No se pudieron leer las luces: " + e.message);
+  }
+  leyendoParaMood = false;
+  dibujarMoods();
+}
+
+function abrirDialogoMood() {
+  document.getElementById("mood-nombre").value = "";
+  document.getElementById("mood-error").textContent = "";
+  document.getElementById("mood-casillas").innerHTML = lecturasMood
+    .map((l, i) => {
+      const puede = !!l.estado;
+      const punto = puede ? `background: rgb(${colorDeEstado(l.estado)})` : "background: transparent";
+      return `
+        <label class="casilla ${puede ? "" : "deshabilitada"}">
+          <input type="checkbox" data-lectura="${i}" ${puede ? "checked" : "disabled"}>
+          <span class="punto" style="${punto}"></span>
+          <span>${esc(l.nombre)}<small>${esc(l.texto)}</small></span>
+        </label>`;
+    })
+    .join("");
+  dialogoMood.showModal();
+  document.getElementById("mood-nombre").focus();
+}
+
+document.getElementById("form-mood").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const elegidas = {};
+  document.querySelectorAll("#mood-casillas input:checked").forEach((c) => {
+    const l = lecturasMood[Number(c.dataset.lectura)];
+    elegidas[l.nombre] = l.estado;
+  });
+  try {
+    const r = await api("/api/moods/crear", { nombre: document.getElementById("mood-nombre").value, luces: elegidas });
+    moods = r.moods;
+    dialogoMood.close();
+    dibujarMoods();
+  } catch (e) {
+    document.getElementById("mood-error").textContent = e.message;
+  }
+});
+document.getElementById("mood-cancelar").addEventListener("click", () => dialogoMood.close());
+
+// Renombrar y borrar
+
+const dialogoMoodEditar = document.getElementById("dialogo-mood-editar");
+let moodEditado = null;
+
+function abrirEditarMood(m) {
+  moodEditado = m;
+  document.getElementById("mood-editar-nombre").value = m.nombre;
+  document.getElementById("mood-editar-error").textContent = "";
+  const partes = Object.entries(m.luces).map(([n, e]) => `${n} (${resumenEstado(e)})`);
+  document.getElementById("mood-editar-luces").textContent =
+    "Luces: " + partes.join(", ") + (m.faltan.length ? `. Ya no existe: ${m.faltan.join(", ")}.` : ".");
+  dialogoMoodEditar.showModal();
+  document.getElementById("mood-editar-nombre").focus();
+}
+
+document.getElementById("form-mood-editar").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const nombre = document.getElementById("mood-editar-nombre").value;
+  if (nombre.trim() === moodEditado.nombre) {
+    dialogoMoodEditar.close();
+    return;
+  }
+  try {
+    const r = await api("/api/moods/renombrar", { actual: moodEditado.nombre, nombre });
+    if (moodActivo === moodEditado.nombre) moodActivo = nombre.trim();
+    moods = r.moods;
+    dialogoMoodEditar.close();
+    dibujarMoods();
+  } catch (e) {
+    document.getElementById("mood-editar-error").textContent = e.message;
+  }
+});
+document.getElementById("mood-editar-cancelar").addEventListener("click", () => dialogoMoodEditar.close());
+document.getElementById("mood-borrar").addEventListener("click", async () => {
+  if (!moodEditado || !confirm(`¿Borrar el mood "${moodEditado.nombre}"?`)) return;
+  try {
+    const r = await api("/api/moods/borrar", { nombre: moodEditado.nombre });
+    if (moodActivo === moodEditado.nombre) moodActivo = null;
+    moods = r.moods;
+    dialogoMoodEditar.close();
+    dibujarMoods();
+  } catch (e) {
+    document.getElementById("mood-editar-error").textContent = e.message;
+  }
+});
 
 // ---------- diálogo de grupo ----------
 
@@ -437,14 +664,25 @@ function deTarjeta(el) {
   if (tarjetaLuz) return { luz: luces.find((l) => l.id === Number(tarjetaLuz.dataset.luz)), tarjeta: tarjetaLuz };
   const tarjetaGrupo = el.closest("[data-grupo]");
   if (tarjetaGrupo) return { grupo: grupos[Number(tarjetaGrupo.dataset.grupo)], tarjeta: tarjetaGrupo };
+  const tarjetaMood = el.closest("[data-mood]");
+  if (tarjetaMood) return { mood: moods[Number(tarjetaMood.dataset.mood)], tarjeta: tarjetaMood };
   return {};
 }
 
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-accion]");
   if (!el || el.disabled) return;
-  const { luz, grupo, tarjeta } = deTarjeta(el);
+  const { luz, grupo, mood, tarjeta } = deTarjeta(el);
   switch (el.dataset.accion) {
+    case "mood-aplicar":
+      aplicarMood(mood);
+      break;
+    case "mood-editar":
+      abrirEditarMood(mood);
+      break;
+    case "mood-nuevo":
+      empezarGuardarMood();
+      break;
     case "interruptor":
       ordenLuz(luz, vista(luz) && vista(luz).encendida ? "apagar" : "encender");
       break;
@@ -528,6 +766,7 @@ async function iniciar() {
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
+  cargarMoods();
   cargarGrupos();
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras
   // Avisa al servidor que la ventana sigue abierta
