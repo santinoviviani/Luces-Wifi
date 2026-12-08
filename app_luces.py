@@ -75,7 +75,7 @@ class LuzTuya:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
         self.dev = tinytuya.BulbDevice(d["id"], d["ip"], d["key"])
         self.dev.set_version(version)
-        for metodo, valor in (("set_socketTimeout", 3), ("set_socketRetryLimit", 1)):
+        for metodo, valor in (("set_socketTimeout", 5), ("set_socketRetryLimit", 3)):
             if hasattr(self.dev, metodo):
                 getattr(self.dev, metodo)(valor)
 
