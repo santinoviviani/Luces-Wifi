@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Luces WiFi</title>
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <div>
+      <h1>Luces WiFi</h1>
+      <p id="resumen" class="resumen">Consultando luces…</p>
+    </div>
+    <p id="conexion" class="conexion" hidden>Sin conexión con la app</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="t-luces">
+      <div class="titulo-seccion"><h2 id="t-luces">Luces</h2></div>
+      <div id="luces" class="grilla"></div>
+    </section>
+
+    <section aria-labelledby="t-moods">
+      <div class="titulo-seccion"><h2 id="t-moods">Moods</h2></div>
+      <div class="fila-moods">
+        <div class="mood proximamente">
+          <span class="mood-circulo" aria-hidden="true"></span>
+          <span>Próximamente</span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="t-grupos">
+      <div class="titulo-seccion">
+        <h2 id="t-grupos">Grupos</h2>
+        <button class="redondo" id="nuevo-grupo" aria-label="Nuevo grupo" title="Nuevo grupo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <p id="aviso-grupos" class="aviso-general" hidden></p>
+      <div id="grupos" class="grupos"></div>
+    </section>
+  </main>
+
+  <dialog id="dialogo-grupo" class="dialogo">
+    <form method="dialog" id="form-grupo">
+      <h3 id="dialogo-titulo">Nuevo grupo</h3>
+      <label class="campo">
+        <span>Nombre</span>
+        <input id="grupo-nombre" type="text" maxlength="40" autocomplete="off">
+      </label>
+      <fieldset class="campo">
+        <legend>Luces</legend>
+        <div id="grupo-casillas" class="casillas"></div>
+      </fieldset>
+      <p id="grupo-error" class="error" role="alert"></p>
+      <div class="botones">
+        <button type="button" id="grupo-borrar" class="boton peligro">Borrar</button>
+        <span class="espacio"></span>
+        <button type="button" id="grupo-cancelar" class="boton">Cancelar</button>
+        <button type="submit" id="grupo-guardar" class="boton principal">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
