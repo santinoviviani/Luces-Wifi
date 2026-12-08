@@ -69,10 +69,25 @@ Grupos:
 
 Diseño:
 - Tema oscuro, con una tarjeta por grupo y una por luz, botones grandes y un indicador de color de prendida, apagada o no responde.
-- Con la librería customtkinter.
 - El código de las luces (luces_lib.py) no cambia de comportamiento.
 
-Fuera por ahora: el foco y el comedero del living, la rueda de colores, escenas y música, horarios.
+Fuera de la versión 3: el foco y el comedero del living, la rueda de colores, escenas y música, horarios.
 
 ## Cómo sé que está terminada (versión 3)
 Puedo crear un grupo, prenderlo, apagarlo y cambiarle color y brillo de una sola vez, cerrar y abrir la app y que el grupo siga ahí, y ver de un vistazo qué luces están prendidas.
+
+## Versión 4: moods, temporizadores y programación
+
+- Moods: un mood es un nombre más el estado de varias luces (prendida o apagada, color o blanco, brillo). Se crean guardando el estado actual de las luces y se aplican de un toque. Se guardan en moods.json (sin claves, en el .gitignore).
+- Temporizadores: "apagar o prender esta luz o grupo en X minutos". Los cuenta la app, así que tiene que estar abierta.
+- Programación: acciones que se repiten (todos los días, o días elegidos) a una hora: prender, apagar o aplicar un mood, sobre una luz o un grupo. Se guardan en programacion.json. Corren mientras la app esté abierta.
+- Limitación conocida: si la compu o la app están apagadas, nada se ejecuta. Una solución con un aparato siempre prendido queda como mejora futura.
+
+Orden de trabajo: estado al abrir, grupos, moods, temporizadores y programación, y recién después la interfaz nueva (la tecnología de la interfaz se decide al llegar ahí).
+
+## Versión 5 (idea): ver y editar horarios de las apps originales
+
+- Ver en una sola pantalla los horarios de todas las luces. La Magic Home se lee con flux_led (-t). Las luces Tuya, por la API de horarios de la nube de Tuya (hay que probar permisos y plan).
+- Crear o editar horarios simples (prender o apagar a una hora, ciertos días). Las rutinas complejas (como el apagado gradual de SmartLife) siguen en la app original.
+- La Magic Home admite 6 horarios y hoy están todos ocupados: la app nunca pisa uno sin mostrarlo y pedir confirmación.
+- La app no ejecuta los horarios, solo los manda: los ejecutan las luces y Tuya, así que siguen andando con la compu apagada.

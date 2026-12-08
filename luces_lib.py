@@ -29,6 +29,11 @@ def escalar_color(color, porcentaje):
     return [min(255, round(c * factor)) for c in color]
 
 
+def mil_a_porcentaje(valor, minimo):
+    # Los valores Tuya van de 0 a 1000; la ventana usa porcentajes
+    return max(minimo, min(100, round(int(valor) / 10)))
+
+
 class LuzMagic:
     blanco = False  # solo color
 
@@ -77,6 +82,25 @@ class LuzMagic:
         porcentaje = validar_brillo(porcentaje)
         r, g, b = escalar_color(self.leer_estado()["color"], porcentaje)
         self.color(r, g, b)
+
+    def leer_controles(self):
+        # Solo lee. Si la luz contesta pero no informa color (efecto o blanco),
+        # igual decimos si está prendida y dejamos el brillo sin dato.
+        salida = self._comando("-i")
+        p = re.search(r"\b(ON|OFF)\b", salida)
+        if not p:
+            raise NoResponde()
+        controles = {"encendida": p.group(1) == "ON", "brillo": None}
+        m = re.search(r"Color: \((\d+), (\d+), (\d+)\)", salida)
+        if m:
+            b = re.search(r"Brightness: (\d+)%", salida)
+            if b:
+                brillo = int(b.group(1))
+            else:
+                # Misma cuenta que brillo(): el canal más fuerte manda
+                brillo = round(max(int(x) for x in m.groups()) * 100 / 255)
+            controles["brillo"] = max(1, min(100, brillo))
+        return controles
 
     def restaurar(self, estado):
         if estado["encendida"]:
@@ -172,6 +196,26 @@ class LuzTuya:
             "encendida": bool(dps.get("20")),
             "dps": {k: dps[k] for k in CLAVES_TUYA if k in dps},
         }
+
+    def leer_controles(self):
+        # Solo lee. DPS 20 prendida, 21 modo, 22 brillo del blanco (10-1000),
+        # 23 temperatura (0 cálida - 1000 fría), 24 color "hhhhssssvvvv" en hex
+        # donde vvvv es la intensidad del color (0-1000).
+        dps = self._intentar(lambda dev: dev.status()).get("dps", {})
+        if "20" not in dps:
+            raise NoResponde()
+        modo = dps.get("21")
+        controles = {"encendida": bool(dps["20"]), "brillo": None, "modo": modo, "temperatura": None}
+        try:
+            if modo == "white" and "22" in dps:
+                controles["brillo"] = mil_a_porcentaje(dps["22"], 1)
+            elif modo == "colour" and isinstance(dps.get("24"), str) and len(dps["24"]) == 12:
+                controles["brillo"] = mil_a_porcentaje(int(dps["24"][8:12], 16), 1)
+            if "23" in dps:
+                controles["temperatura"] = mil_a_porcentaje(dps["23"], 0)
+        except (TypeError, ValueError):
+            pass  # formato raro: esos controles quedan sin dato
+        return controles
 
     def restaurar(self, estado):
         if not estado["encendida"]:
