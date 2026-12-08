@@ -54,3 +54,18 @@ Qué tiene que tener:
 
 ## Cómo sé que está terminada
 Puedo prender, apagar y cambiar el color de las tres luces desde la ventana, y apagar y prender todas recuperando cómo estaban.
+
+## Versión 3: grupos y mejor diseño
+
+Grupos:
+- Crear un grupo con las luces que yo elija (por ejemplo "Pieza": velador y techo).
+- Una luz puede estar en más de un grupo.
+- Cada grupo tiene sus botones: Prender, Apagar, Color y Brillo, que actúan sobre todas sus luces a la vez.
+- Los grupos se guardan en un archivo y siguen ahí al cerrar la app.
+
+Diseño:
+- Tema oscuro, botones más grandes y una tarjeta por grupo y por luz.
+- Se ve de un vistazo qué luces están prendidas.
+
+## Cómo sé que está terminada (versión 3)
+Puedo crear un grupo con las luces que elijo, prenderlo, apagarlo y cambiarle el color y el brillo de una sola vez, y al cerrar y abrir la app el grupo sigue ahí.
