@@ -2,6 +2,8 @@ import colorsys, json, math, os, re, subprocess, sys, time
 
 import tinytuya
 
+from horarios import HorariosIlegibles
+
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
 # Datos de esta casa que no van al repo (está en el .gitignore). Modelo: config_local.example.json
@@ -92,6 +94,7 @@ def validar_estado(estado, blanco):
 class LuzMagic:
     blanco = False  # solo color
     tiene_color = True
+    tiene_horarios = True  # sus 6 horarios se leen en la sección Horarios
 
     def __init__(self, nombre, ip, falta=None):
         self.nombre = nombre
@@ -182,6 +185,64 @@ class LuzMagic:
         r, g, b = escalar_color(estado["color"], estado["brillo"])
         self.color(r, g, b)
         self.encender()
+
+    def leer_horarios(self):
+        """Solo lee: los 6 horarios (bytes crudos) y el reloj del controlador.
+
+        Usa la API de Python de flux_led y no la línea de comandos. No escribe
+        horarios ni pone en hora. Devuelve {"crudos": [bytes, ...], "reloj": datetime o None}.
+        """
+        if not self.ip:
+            raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        from flux_led import WifiLedBulb
+        from flux_led.protocol import ProtocolLEDENETOriginal
+
+        luz = None
+        try:
+            luz = WifiLedBulb(self.ip, timeout=5)  # al conectarse lee el estado (solo lectura)
+            protocolo = luz._protocol
+            if (protocolo is None or isinstance(protocolo, ProtocolLEDENETOriginal)
+                    or not hasattr(protocolo, "construct_get_timers")):
+                raise HorariosIlegibles("Este controlador no informa horarios")
+            reloj = luz.getClock()
+            # Lo mismo que hace getTimers(), pero guardando los bytes tal cual vinieron
+            # (para interpretarlos sin adivinar y, más adelante, para el respaldo)
+            respuesta = luz._send_and_read_with_retry(
+                protocolo.construct_get_timers(), protocolo.timer_response_len)
+        except HorariosIlegibles:
+            raise
+        except Exception:
+            raise NoResponde()
+        finally:
+            if luz is not None:
+                luz.close()
+        if not respuesta or not protocolo.is_valid_timers_response(respuesta):
+            raise HorariosIlegibles("No se pudieron interpretar los horarios")
+        largo = protocolo.timer_len
+        crudos = [bytes(respuesta[2 + i * largo:2 + (i + 1) * largo])
+                  for i in range(protocolo.timer_count)]
+        return {"crudos": crudos, "reloj": reloj}
+
+    def poner_en_hora(self):
+        """Pone el reloj del controlador con la hora de la compu y lo vuelve a leer.
+
+        Usa setClock() de flux_led (hora local y día de la semana de la compu). No
+        toca los horarios. Devuelve la hora leída después (datetime o None).
+        """
+        if not self.ip:
+            raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        from flux_led import WifiLedBulb
+
+        luz = None
+        try:
+            luz = WifiLedBulb(self.ip, timeout=5)
+            luz.setClock()  # no siempre contesta: flux_led cierra la conexión después
+            return luz.getClock()  # se reconecta para leer la hora nueva
+        except Exception:
+            raise NoResponde()
+        finally:
+            if luz is not None:
+                luz.close()
 
     def restaurar(self, estado):
         if estado["encendida"]:

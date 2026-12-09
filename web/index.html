@@ -44,6 +44,23 @@
       <p id="aviso-grupos" class="aviso-general" hidden></p>
       <div id="grupos" class="grupos"></div>
     </section>
+
+    <!-- Horarios guardados en las luces: cerrada al abrir la app; se leen al desplegarla -->
+    <section id="seccion-horarios" aria-labelledby="t-horarios" hidden>
+      <div class="titulo-seccion">
+        <h2 id="t-horarios">
+          <button id="abrir-horarios" class="titulo-desplegable" aria-expanded="false" aria-controls="horarios-cuerpo">
+            Horarios
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </h2>
+        <button id="leer-horarios" class="boton" hidden>Leer de nuevo</button>
+      </div>
+      <div id="horarios-cuerpo" hidden>
+        <p class="ayuda-seccion">Los horarios guardados en cada luz. Por ahora solo se pueden ver.</p>
+        <div id="horarios" class="horarios"></div>
+      </div>
+    </section>
     </div>
   </main>
 
@@ -106,6 +123,21 @@
         <span class="espacio"></span>
         <button type="button" id="mood-editar-cancelar" class="boton">Cancelar</button>
         <button type="submit" class="boton principal">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-reloj" class="dialogo">
+    <form method="dialog" id="form-reloj">
+      <h3 id="reloj-titulo">Poner en hora</h3>
+      <p id="reloj-diferencia" class="ayuda-dialogo"></p>
+      <p class="ayuda-dialogo">Se va a poner con la hora de la compu. Los horarios guardados en la luz no cambian,
+        pero se van a empezar a disparar según la hora nueva.</p>
+      <p id="reloj-error" class="error" role="alert"></p>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" id="reloj-cancelar" class="boton">Cancelar</button>
+        <button type="submit" id="reloj-confirmar" class="boton principal">Poner en hora</button>
       </div>
     </form>
   </dialog>

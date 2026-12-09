@@ -3,7 +3,7 @@
 No lee devices.json ni manda nada a la red. Se usa con: python servidor.py --demo
 Tiene lo mismo que luces_lib.py usa la interfaz (nombres, errores y métodos).
 """
-import random, threading, time
+import datetime, random, threading, time
 
 
 class NoResponde(Exception):
@@ -42,8 +42,13 @@ class LuzDemo:
     tiene_color = True
 
     def __init__(self, nombre, blanco=False, responde=True, encendida=True,
-                 modo="colour", color=(255, 120, 40), brillo=80, temperatura=30):
+                 modo="colour", color=(255, 120, 40), brillo=80, temperatura=30,
+                 horarios=None):
         self.nombre = nombre
+        # Horarios como los manda una Magic Home (bytes crudos); None = la luz no tiene
+        self._horarios = horarios
+        self.tiene_horarios = horarios is not None
+        self._desfase = datetime.timedelta(minutes=-3)  # reloj simulado, unos minutos atrasado
         self.blanco = blanco
         self.responde = responde
         self._lock = threading.Lock()
@@ -100,6 +105,20 @@ class LuzDemo:
         else:
             self._cambiar(encendida=True, modo="colour", brillo=estado["brillo"], color=list(estado["color"]))
 
+    def leer_horarios(self):
+        # Como luces_lib.LuzMagic.leer_horarios: bytes crudos y reloj simulado
+        self._esperar()
+        with self._lock:
+            reloj = datetime.datetime.now() + self._desfase
+            return {"crudos": [bytes(h) for h in self._horarios], "reloj": reloj}
+
+    def poner_en_hora(self):
+        # Como luces_lib.LuzMagic.poner_en_hora: el reloj simulado pasa a la hora de la compu
+        self._esperar()
+        with self._lock:
+            self._desfase = datetime.timedelta(0)
+            return datetime.datetime.now()
+
     def leer_controles(self):
         self._esperar()
         with self._lock:
@@ -109,14 +128,31 @@ class LuzDemo:
         return e
 
 
+# Horarios de ejemplo con el formato de bytes de la Magic Home (ver horarios.py):
+# activo, año, mes, día, hora, minuto, 0, días, acción, rojo, verde, azul, blanco, prender/apagar
+HORARIOS_DEMO = [
+    # 07:00 de lunes a viernes: prender en naranja
+    [0xF0, 0, 0, 0, 7, 0, 0, 0x3E, 0x61, 255, 140, 40, 0, 0xF0],
+    # 22:30 todos los días: atardecer de 30 minutos, del 100 % al 0 %
+    [0xF0, 0, 0, 0, 22, 30, 0, 0xFE, 0xA2, 30, 255, 0, 0, 0xF0],
+    # Una sola vez, 24/12/2026 a las 20:15: blanco cálido al 60 %
+    [0xF0, 26, 12, 24, 20, 15, 0, 0x00, 0x61, 0, 0, 0, 153, 0xF0],
+    # 01:00 viernes, sábado y domingo: apagar
+    [0xF0, 0, 0, 0, 1, 0, 0, 0xE0, 0, 0, 0, 0, 0, 0x0F],
+    # Lugar vacío
+    [0x0F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    # 09:15 los lunes, con un código de acción que no existe: "no se pudo interpretar"
+    [0xF0, 0, 0, 0, 9, 15, 0, 0x02, 0x7F, 10, 20, 30, 0, 0xF0],
+]
+
 # Nombres genéricos de ejemplo: no son los de las luces reales (la demo sirve
 # también para capturas que se suben al repo)
 LUCES = [
-    LuzDemo("Lámpara", color=(255, 57, 9), brillo=100),
+    LuzDemo("Lámpara", color=(255, 57, 9), brillo=100, horarios=HORARIOS_DEMO),
     LuzDemo("Escritorio", blanco=True, modo="white", brillo=60, temperatura=20),
     LuzDemo("Repisa", color=(0, 210, 190), brillo=70),
     LuzDemo("Tira LED", encendida=False, color=(180, 60, 255), brillo=40),
-    LuzDemo("Balcón (demo)", responde=False),
+    LuzDemo("Balcón (demo)", responde=False, horarios=[]),  # para ver "No responde" en Horarios
 ]
 
 # Con qué arranca la demo si todavía no hay grupos ni moods guardados (en la carpeta temporal)

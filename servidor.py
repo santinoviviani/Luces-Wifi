@@ -7,7 +7,7 @@ Más adelante, para abrirla desde el celular, alcanzaría con escuchar en la IP 
 compu en vez de 127.0.0.1 y pedir un PIN: el control por código secreto (X-Token)
 ya está pensado para eso. Por ahora no se hace.
 """
-import argparse, os, secrets, sys, tempfile, threading, time
+import argparse, datetime, os, secrets, sys, tempfile, threading, time
 
 from flask import Flask, jsonify, request
 
@@ -28,6 +28,7 @@ def crear_app(demo=False, token=None):
         archivo_grupos = archivo_moods = None
 
     import luces_lib
+    import horarios
     from grupos import Grupos, accion_grupo
     from moods import Moods, aplicar_mood, leer_para_mood
 
@@ -134,6 +135,8 @@ def crear_app(demo=False, token=None):
     def texto_falla(e):
         if isinstance(e, FaltaConfig):
             return str(e), 500
+        if isinstance(e, horarios.HorariosIlegibles):
+            return str(e), 502
         if isinstance(e, SinColor):
             return "No se pudo ajustar el brillo", 409
         if isinstance(e, NoResponde):
@@ -187,7 +190,8 @@ def crear_app(demo=False, token=None):
     def lista_luces():
         return jsonify([
             {"id": i, "nombre": luz.nombre, "blanco": bool(getattr(luz, "blanco", False)),
-             "tiene_color": bool(getattr(luz, "tiene_color", True))}
+             "tiene_color": bool(getattr(luz, "tiene_color", True)),
+             "tiene_horarios": bool(getattr(luz, "tiene_horarios", False))}
             for i, luz in enumerate(LUCES)
         ])
 
@@ -221,6 +225,37 @@ def crear_app(demo=False, token=None):
                 return jsonify(ok=True, controles=publico(luz.leer_controles()))
             except Exception:
                 return jsonify(ok=True, controles=None)
+
+    # ---------- horarios (solo lectura) ----------
+
+    @app.get("/api/luces/<int:i>/horarios")
+    def leer_horarios(i):
+        # Lee los horarios guardados en la luz y su reloj. No escribe nada.
+        luz = buscar_luz(i)
+        if luz is None or not getattr(luz, "tiene_horarios", False):
+            return error("Esta luz no tiene horarios", 404)
+        try:
+            with CANDADOS[luz.nombre]:
+                leido = luz.leer_horarios()
+        except Exception as e:
+            return error(*texto_falla(e))
+        # Solo lo que muestra la pantalla: nunca la IP ni los bytes crudos
+        return jsonify(lugares=horarios.lugares(leido["crudos"]),
+                       reloj=horarios.reloj(leido["reloj"], datetime.datetime.now()))
+
+    @app.post("/api/luces/<int:i>/reloj")
+    def poner_en_hora(i):
+        # Pone el reloj de la luz con la hora de la compu (la página ya pidió confirmación).
+        # No toca los horarios: siguen guardados y se disparan según la hora nueva.
+        luz = buscar_luz(i)
+        if luz is None or not getattr(luz, "tiene_horarios", False):
+            return error("Esta luz no tiene reloj", 404)
+        try:
+            with CANDADOS[luz.nombre]:
+                nuevo = luz.poner_en_hora()
+        except Exception as e:
+            return error(*texto_falla(e))
+        return jsonify(reloj=horarios.reloj(nuevo, datetime.datetime.now()))
 
     # ---------- grupos ----------
 

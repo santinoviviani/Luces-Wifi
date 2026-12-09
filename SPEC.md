@@ -91,3 +91,27 @@ Orden de trabajo: estado al abrir, grupos, moods, temporizadores y programación
 - Crear o editar horarios simples (prender o apagar a una hora, ciertos días). Las rutinas complejas (como el apagado gradual de SmartLife) siguen en la app original.
 - La Magic Home admite 6 horarios y hoy están todos ocupados: la app nunca pisa uno sin mostrarlo y pedir confirmación.
 - La app no ejecuta los horarios, solo los manda: los ejecutan las luces y Tuya, así que siguen andando con la compu apagada.
+
+Decisiones tomadas (versión 5):
+- Magic Home: los horarios y el reloj se leen con la API de Python de flux_led (WifiLedBulb: getClock y la lectura de horarios), no con la línea de comandos (-t). El resto del control de la Magic Home sigue igual.
+- La sección "Horarios" está cerrada al abrir la app. Los horarios se leen al desplegarla y con el botón "Leer de nuevo", nunca solos al abrir.
+- Se muestran 6 lugares fijos por Magic Home, con hora (24 horas), días (de lunes a domingo, o "Una vez" con la fecha), acción y si está activo, más el reloj de la luz comparado con el de la compu.
+- Lo que no se entienda se muestra como "no se pudo interpretar", sin adivinar.
+- Claves de la nube de Tuya: en %APPDATA%\LucesWifi\tuya_nube.json, fuera del repo (todavía sin implementar).
+
+Etapas:
+1. Magic Home, solo lectura (horarios y reloj). Hecha: sin botones para escribir ni para poner en hora.
+2. Magic Home: poner en hora, con confirmación. Hecha (probada con la demo): botón "Poner en hora" junto al reloj; la confirmación muestra la diferencia de la última lectura y avisa que los horarios guardados se disparan según la hora nueva. Usa setClock() de flux_led y vuelve a leer el reloj.
+3. Magic Home: escribir horarios, con respaldo, aviso de qué se pisa y confirmación. Incluye "Restaurar desde el respaldo" con los mismos controles (puede ir en una etapa 3b, pero antes de escribir nada real). respaldos_horarios/ va al .gitignore antes de crear el primer respaldo. Si la comparación byte a byte bloquea las ediciones, no se usan funciones internas de flux_led: se muestra qué horario y por qué, y se decide antes de seguir.
+4. Tuya: permisos en la plataforma y archivo de claves.
+5. Tuya: lectura.
+6. Tuya: crear, editar y activar.
+
+### Programación grupal
+- Una programación grupal tiene un nombre, un grupo, hora, días y una acción: prender, apagar o aplicar un mood.
+- La app la guarda y la convierte en un horario individual en cada luz del grupo (en la Magic Home, un lugar de sus 6; en las Tuya, un horario en la nube). Las luces los ejecutan solas, con la compu apagada.
+- Antes de guardar, la app muestra cuántos lugares consume y cuáles pisaría, y pide confirmación. Si una luz falla, avisa cuáles quedaron escritas y ofrece reintentar o deshacer.
+- La app recuerda qué horarios forman cada programación (en un archivo local, sin claves, ignorado por git) y avisa si alguno fue cambiado desde afuera.
+- Cada luz usa su propio reloj, así que puede haber unos segundos de diferencia entre ellas.
+
+Orden: edición de la Magic Home, lectura y edición de las Tuya, y recién después la programación grupal.

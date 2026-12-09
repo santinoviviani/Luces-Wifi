@@ -1293,6 +1293,173 @@ document.addEventListener("keydown", (e) => {
   ajusteTeclado.set(nivel, ajuste);
 });
 
+// ---------- horarios (solo lectura) ----------
+// Los horarios guardados en cada luz (hoy, la Magic Home). Se leen al desplegar la
+// sección y con "Leer de nuevo"; nunca al abrir la app. No hay nada para escribir.
+
+const horariosDeLuz = {}; // id de la luz -> {estado: "leyendo" | "ok" | "error", lugares, reloj, error, version}
+const LETRAS_DIAS = ["L", "M", "M", "J", "V", "S", "D"];
+const NOMBRES_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+
+function estadoReloj(d) {
+  return d === 0 ? "en hora" : d > 0 ? `adelantado ${d} min` : `atrasado ${-d} min`;
+}
+
+function textoReloj(r) {
+  if (!r || !r.controlador) return "La luz no informó su hora";
+  return `Reloj de la luz: ${r.controlador} (${r.fecha}) · Compu: ${r.compu} · ${estadoReloj(r.diferencia_min)}`;
+}
+
+function htmlDias(h) {
+  if (h.fecha) return `<span class="una-vez">Una vez: ${esc(h.fecha)}</span>`;
+  if (!h.dias) return "—";
+  const letras = h.dias.map((on, k) =>
+    `<span class="dia${on ? " on" : ""}" title="${NOMBRES_DIAS[k]}">${LETRAS_DIAS[k]}</span>`).join("");
+  return `<span class="dias" role="img" aria-label="${esc(h.texto_dias)}" title="${esc(h.texto_dias)}">${letras}</span>`;
+}
+
+function htmlLugar(h) {
+  let hora = h.hora || "—";
+  let dias = "—";
+  let accion;
+  let activo;
+  if (h.estado === "vacio") {
+    accion = '<span class="tenue">Vacío</span>';
+    activo = "No";
+  } else if (h.estado === "no-interpretado") {
+    accion = `<span class="no-interpretado">No se pudo interpretar</span> <span class="tenue">(${esc(h.motivo)})</span>`;
+    activo = "—";
+  } else {
+    dias = htmlDias(h);
+    const muestra = h.color
+      ? `<span class="muestra" style="background: rgb(${h.color.map(Number).join(",")})" aria-hidden="true"></span>`
+      : "";
+    accion = muestra + esc(h.accion);
+    activo = "Sí";
+  }
+  return `<tr class="lugar-${esc(h.estado)}"><td>${h.lugar}</td><td class="hora">${esc(hora)}</td>
+    <td>${dias}</td><td>${accion}</td><td>${activo}</td></tr>`;
+}
+
+function htmlHorariosLuz(l) {
+  const d = horariosDeLuz[l.id] || { estado: "leyendo" };
+  let cuerpo;
+  if (d.estado === "leyendo") {
+    cuerpo = '<p class="aviso">Leyendo…</p>';
+  } else if (d.estado === "error") {
+    cuerpo = `<p class="aviso error-horarios">${esc(d.error)}</p>`;
+  } else {
+    cuerpo = `
+      <div class="reloj-fila">
+        <p class="reloj">${esc(textoReloj(d.reloj))}</p>
+        <button class="boton chico" data-accion="poner-en-hora">Poner en hora</button>
+      </div>
+      <p class="aviso">${esc(d.aviso || "")}</p>
+      <div class="tabla-desliza">
+        <table class="tabla-horarios">
+          <thead><tr><th>Lugar</th><th>Hora</th><th>Días</th><th>Acción</th><th>Activo</th></tr></thead>
+          <tbody>${d.lugares.map(htmlLugar).join("")}</tbody>
+        </table>
+      </div>`;
+  }
+  return `
+    <article class="tarjeta horarios-luz" data-horarios="${l.id}">
+      <div class="horarios-cabeza">
+        <h3>${esc(l.nombre)}</h3>
+        <span class="indicador ind-${d.estado === "leyendo" ? "consultando" : d.estado === "error" ? "error" : "apagada"}"><i></i></span>
+      </div>
+      ${cuerpo}
+    </article>`;
+}
+
+function dibujarHorarios() {
+  const html = luces.filter((l) => l.tieneHorarios).map(htmlHorariosLuz).join("");
+  parcharHijos(document.getElementById("horarios"), desdeHtml(html));
+}
+
+async function leerHorariosDe(l) {
+  const version = (horariosDeLuz[l.id]?.version || 0) + 1;
+  horariosDeLuz[l.id] = { estado: "leyendo", version };
+  dibujarHorarios();
+  let nuevo;
+  try {
+    const r = await api(`/api/luces/${l.id}/horarios`);
+    nuevo = { estado: "ok", lugares: r.lugares, reloj: r.reloj, version };
+  } catch (e) {
+    nuevo = { estado: "error", error: e.message, version };
+  }
+  // Una lectura vieja (de antes de "Leer de nuevo") no pisa a la nueva
+  if (horariosDeLuz[l.id].version !== version) return;
+  horariosDeLuz[l.id] = nuevo;
+  dibujarHorarios();
+}
+
+function leerHorarios() {
+  luces.filter((l) => l.tieneHorarios).forEach(leerHorariosDe); // cada luz por separado
+}
+
+document.getElementById("abrir-horarios").addEventListener("click", (e) => {
+  const boton = e.currentTarget;
+  const abrir = boton.getAttribute("aria-expanded") !== "true";
+  boton.setAttribute("aria-expanded", String(abrir));
+  document.getElementById("horarios-cuerpo").hidden = !abrir;
+  document.getElementById("leer-horarios").hidden = !abrir;
+  if (abrir) leerHorarios(); // entrar a la sección = leer
+});
+
+document.getElementById("leer-horarios").addEventListener("click", leerHorarios);
+
+// ---------- poner en hora (con confirmación) ----------
+
+const dialogoReloj = document.getElementById("dialogo-reloj");
+let relojDe = null; // luz cuyo reloj se va a poner en hora
+
+function abrirPonerEnHora(l) {
+  const d = horariosDeLuz[l.id];
+  const r = d && d.reloj;
+  relojDe = l;
+  document.getElementById("reloj-titulo").textContent = "Poner en hora: " + l.nombre;
+  document.getElementById("reloj-diferencia").textContent = r && r.controlador
+    ? `En la última lectura, el reloj de ${l.nombre} marcaba ${r.controlador} y la compu ${r.compu}: ` +
+      `${r.diferencia_min === 0 ? "estaba en hora" : "estaba " + estadoReloj(r.diferencia_min)}.`
+    : `En la última lectura, ${l.nombre} no informó su hora.`;
+  document.getElementById("reloj-error").textContent = "";
+  document.getElementById("reloj-confirmar").disabled = false;
+  dialogoReloj.showModal();
+}
+
+document.getElementById("horarios").addEventListener("click", (e) => {
+  const boton = e.target.closest('[data-accion="poner-en-hora"]');
+  if (!boton) return;
+  const id = Number(boton.closest("[data-horarios]").dataset.horarios);
+  const l = luces.find((x) => x.id === id);
+  if (l) abrirPonerEnHora(l);
+});
+
+document.getElementById("reloj-cancelar").addEventListener("click", () => dialogoReloj.close());
+
+document.getElementById("form-reloj").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const l = relojDe;
+  const confirmar = document.getElementById("reloj-confirmar");
+  confirmar.disabled = true;
+  try {
+    const r = await api(`/api/luces/${l.id}/reloj`, {});
+    const d = horariosDeLuz[l.id];
+    if (d && d.estado === "ok") {
+      d.reloj = r.reloj;
+      d.aviso = r.reloj.controlador
+        ? `Reloj puesto en hora: ahora marca ${r.reloj.controlador}.`
+        : "Se mandó la hora, pero la luz no la informó al releerla.";
+    }
+    dialogoReloj.close();
+    dibujarHorarios();
+  } catch (err) {
+    document.getElementById("reloj-error").textContent = err.message;
+    confirmar.disabled = false;
+  }
+});
+
 // ---------- arranque ----------
 
 async function iniciar() {
@@ -1308,9 +1475,12 @@ async function iniciar() {
   }
   for (const l of lista) {
     luces.push({ id: l.id, nombre: l.nombre, blanco: l.blanco, tieneColor: l.tiene_color,
+                 tieneHorarios: l.tiene_horarios,
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
+  // La sección Horarios aparece si alguna luz tiene; no se lee hasta desplegarla
+  document.getElementById("seccion-horarios").hidden = !luces.some((l) => l.tieneHorarios);
   cargarMoods();
   cargarGrupos();
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras

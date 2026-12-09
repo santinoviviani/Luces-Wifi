@@ -23,6 +23,7 @@
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`).
 - `luces_lib.py`: control de las luces reales (lee devices.json).
 - `luces_demo.py`: luces simuladas; no lee devices.json ni manda nada a la red.
+- `horarios.py`: interpreta los horarios de la Magic Home (bytes del controlador → pantalla). No se conecta a nada.
 - `grupos.py`, `moods.py`: grupos de luces y moods (se guardan en grupos.json y moods.json).
 - `app_luces.py`: interfaz anterior de escritorio (tkinter).
 - `diagnostico*.py`, `prueba_velador.py`: scripts sueltos de prueba que hablan con luces reales. No ejecutarlos.
