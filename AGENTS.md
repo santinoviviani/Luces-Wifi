@@ -34,6 +34,7 @@
 - `tuya_nube.example.json`: modelo de tuya_nube.json con valores falsos (este sí se sube).
 - `leer_horarios_tuya.py`: script que solo lee los horarios de una luz Tuya por la nube, para confirmar permisos. Habla con la nube: no ejecutarlo, lo corro yo.
 - `leer_sueno_tuya.py`: script que solo lee los planes de sueño y despertar (datos 30, 31 y 32) de una luz Tuya, por la red local y si no por la nube, y guarda capturas en `capturas_sueno/` (en el .gitignore). Habla con la lámpara y la nube: no ejecutarlo, lo corro yo. `--pedir-reporte` solo con mi aprobación.
+- `escribir_sueno_tuya.py`: script que ESCRIBE sleep_mode o wakeup_mode de una luz Tuya por la nube (--reenviar-igual, --restaurar <captura> o --plan N con un solo campo; los planes reales piden --es-un-plan-real), con captura «antes», confirmación escribiendo ENVIAR y relectura. Manda a la lámpara: no ejecutarlo nunca, lo corro yo.
 
 ## Cómo se prueba
 

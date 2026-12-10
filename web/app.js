@@ -1537,8 +1537,13 @@ function dibujarHorarios() {
 function htmlHorariosTuya(d) {
   const filas = d.horarios.length
     ? d.horarios.map((h) => {
-      const activo = h.vencido ? '<span class="tenue">Vencido</span>'
-        : h.activo === true ? "Sí" : h.activo === false ? '<span class="tenue">No</span>' : "—";
+      // Interruptor de solo lectura: muestra el estado, todavía no cambia nada
+      const vencido = h.vencido ? '<span class="tenue">Vencido</span>' : "";
+      const activo = typeof h.activo === "boolean"
+        ? `<span class="interruptor-fila"><button type="button" role="switch" class="interruptor solo-lectura"
+            aria-checked="${h.activo}" disabled title="Solo lectura: se cambia en SmartLife"
+            aria-label="${h.activo ? "Activo" : "Apagado"} (solo lectura)"><i></i></button>${vencido}</span>`
+        : (vencido || "—");
       const accion = h.otro ? `<span class="tenue">${esc(h.accion)}</span>` : esc(h.accion);
       const apagado = h.vencido || h.activo === false ? "apagado" : "";
       return `<tr class="${apagado}"><td class="hora">${esc(h.hora || "—")}</td>

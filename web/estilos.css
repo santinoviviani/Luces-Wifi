@@ -939,6 +939,8 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .estado-pausa small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--tenue); }
 .estado-pausa .reloj-luz { display: inline; margin: 0; cursor: help; }
 /* Tuya (solo lectura): sin columna Lugar ni Editar, la tabla puede ser más angosta */
+.interruptor.solo-lectura:disabled { opacity: 0.7; cursor: default; }
+tr.apagado .interruptor.solo-lectura:disabled { opacity: 0.45; }
 .tabla-horarios.tabla-tuya { min-width: 380px; }
 .tabla-horarios.tabla-tuya td:nth-child(4) { min-width: 0; }
 .tabla-horarios.tabla-tuya td:first-child, .tabla-horarios.tabla-tuya th:first-child { color: inherit; }
