@@ -1,13 +1,18 @@
-"""Interpreta los horarios de las luces Tuya que devuelve la nube (solo lectura).
+"""Interpreta y arma los horarios simples de las luces Tuya (los de la nube, Device Timer).
 
 No se conecta a nada: recibe el "result" de GET /v2.0/cloud/timer/device/{id} y arma
-las filas para la pantalla. Nunca incluye IDs (ni del dispositivo ni de los horarios).
+las filas para la pantalla, y arma los cuerpos para crear y editar (los manda el servidor).
+Las filas nunca incluyen IDs (ni del dispositivo ni de los horarios): cada una lleva "n",
+su lugar en la lista de la nube, que vale junto con la huella de esa lista.
 
 Campos de la nube (documentación de Tuya, "Query Scheduled Task"):
   time "HH:MM", loops "1111111" (7 dígitos, empieza el domingo; 1 = ese día),
   date "YYYYMMDD" (para los de una sola vez), functions [{code, value}], enable (bool).
 """
 import datetime
+import hashlib
+import json
+import re
 
 import horarios
 
@@ -81,7 +86,9 @@ def _accion(funciones):
 
 
 def fila(h, ahora):
-    """Un horario de la nube → fila de la pantalla (misma forma de días que la Magic Home)."""
+    """Un horario de la nube → fila de la pantalla (misma forma de días que la Magic Home).
+    "editable": se puede editar en la app (hora, días y prender o apagar); si no,
+    "motivo" dice por qué (y se edita en SmartLife)."""
     hora = _hora(h.get("time"))
     mascara = _mascara(h.get("loops"))
     fecha = _fecha(h.get("date"))
@@ -96,14 +103,167 @@ def fila(h, ahora):
         texto_fecha = fecha.strftime("%d/%m/%Y")
         # La hora de la compu (sin base de zonas horarias en Windows): se asume la misma zona
         vencido = hora is not None and datetime.datetime.combine(fecha, hora) <= ahora
+    motivo = ("Hace algo más que prender o apagar" if otro else "No tiene hora" if hora is None
+              else "No se entienden sus días" if not mascara and not fecha else "")
     return {"hora": hora.strftime("%H:%M") if hora else None, "dias": dias, "texto_dias": texto,
             "fecha": texto_fecha, "accion": accion, "otro": otro, "activo": activo, "vencido": vencido,
-            "sin_dias": not mascara and not fecha}
+            "sin_dias": not mascara and not fecha, "una_vez": not mascara and bool(fecha),
+            "editable": not motivo, "motivo": motivo,
+            "prender": None if otro else accion == "Prender"}
 
 
 def filas(resultado, ahora=None):
-    """Todas las filas, ordenadas por hora (las que no tienen hora, al final)."""
+    """Todas las filas, ordenadas por hora (las que no tienen hora, al final). Cada una con
+    "n": su lugar en la lista de la nube."""
     ahora = ahora or datetime.datetime.now()
-    lista = [fila(h, ahora) for h in lista_de_horarios(resultado)]
-    lista.sort(key=lambda f: f["hora"] or "99:99")
+    lista = []
+    for n, h in enumerate(lista_de_horarios(resultado)):
+        f = fila(h, ahora)
+        f["n"] = n
+        lista.append(f)
+    lista.sort(key=lambda f: (f["hora"] or "99:99", f["n"]))
     return lista
+
+
+# ---------- Para manejarlos (los usa el servidor, con sus resguardos) ----------
+
+NOMBRE_NUEVO = "LucesApp"  # nombre de los que crea la app: solo letras (el formato que la nube aceptó)
+DIAS_SEMANA = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+
+class ErrorHorario(ValueError):
+    """Un pedido que no se puede armar. El texto es para la pantalla."""
+
+
+def id_de(h):
+    """El ID de un horario (la documentación dice timer_id en unos lados y time_id en otros)."""
+    for clave in ("timer_id", "time_id", "id"):
+        if isinstance(h, dict) and h.get(clave) not in (None, ""):
+            return str(h[clave])
+    return None
+
+
+def huella(lista):
+    """Identifica la lista de horarios sin mostrarla (para saber si cambió entre leer y escribir)."""
+    texto = json.dumps(sorted(json.dumps(h, sort_keys=True, ensure_ascii=False) for h in lista))
+    return hashlib.sha256(texto.encode()).hexdigest()[:16]
+
+
+def contenido(h):
+    """Reconoce un horario por lo que hace (hora, días, acción, nombre), sin su ID y sin
+    importar si está activo. Para las pausas «solo esta vez» (pausas_tuya.json)."""
+    una_vez = _mascara(h.get("loops")) in (None, 0)
+    texto = json.dumps({"time": h.get("time"), "loops": h.get("loops"), "date": h.get("date") if una_vez else "",
+                        "functions": h.get("functions"), "alias_name": h.get("alias_name") or ""},
+                       sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(texto.encode()).hexdigest()[:20].upper()
+
+
+def buscar(lista, n):
+    """El horario número n de la lista (o ErrorHorario)."""
+    if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n < len(lista):
+        raise ErrorHorario("Ese horario ya no está. No se cambió nada.")
+    h = lista[n]
+    if not id_de(h):
+        raise ErrorHorario("La nube no informó el ID de ese horario: se cambia en SmartLife. No se cambió nada.")
+    return h
+
+
+def zona(lista):
+    """La zona horaria de los horarios de la luz (la misma en todos), o None."""
+    zonas = {h.get("timezone_id") for h in lista if isinstance(h.get("timezone_id"), str) and h.get("timezone_id")}
+    return zonas.pop() if len(zonas) == 1 else None
+
+
+def proxima_vuelta(h, ahora):
+    """Para «solo esta vez» en un horario semanal: el próximo disparo (a partir de ahora) + 1
+    minuto. None si no es semanal o no tiene hora."""
+    mascara, hora = _mascara(h.get("loops")), _hora(h.get("time"))
+    if not mascara or hora is None:
+        return None
+    for k in range(0, 8):
+        dia = ahora.date() + datetime.timedelta(days=k)
+        cuando = datetime.datetime.combine(dia, hora)
+        if cuando >= ahora.replace(second=0, microsecond=0) and mascara & horarios.DIAS[dia.weekday()][0]:
+            return cuando + datetime.timedelta(minutes=1)
+    return None
+
+
+def _pedido(datos):
+    """{hora "HH:MM", dias [7 bools, lunes primero], prender bool} → (hora, loops) o ErrorHorario."""
+    if not isinstance(datos, dict):
+        raise ErrorHorario("Pedido no válido.")
+    texto = datos.get("hora")
+    if not isinstance(texto, str) or not re.fullmatch(r"\d{2}:\d{2}", texto):
+        raise ErrorHorario("La hora no es válida (de 00:00 a 23:59).")
+    h, m = int(texto[:2]), int(texto[3:])
+    if h > 23 or m > 59:
+        raise ErrorHorario("La hora no es válida (de 00:00 a 23:59).")
+    dias = datos.get("dias")
+    if not isinstance(dias, list) or len(dias) != 7 or not all(isinstance(x, bool) for x in dias):
+        raise ErrorHorario("Los días no son válidos.")
+    if not isinstance(datos.get("prender"), bool):
+        raise ErrorHorario("Elegí si prende o apaga.")
+    loops = "".join("1" if x else "0" for x in [dias[6]] + dias[:6])  # la nube empieza el domingo
+    return datetime.time(h, m), loops
+
+
+def _cuando(hora, loops, ahora):
+    """Campos de días: semanal (loops) o, sin días, una sola vez en el próximo momento a esa hora."""
+    if "1" in loops:
+        return {"loops": loops}
+    dia = ahora.date()
+    if datetime.datetime.combine(dia, hora) <= ahora + datetime.timedelta(minutes=1):
+        dia += datetime.timedelta(days=1)  # ya pasó (o es ya mismo): mañana
+    return {"loops": "0000000", "date": dia.strftime("%Y%m%d")}
+
+
+def cuerpo_nuevo(datos, zona_luz, ahora):
+    """El cuerpo para crear un horario (sin ID). Errores: ErrorHorario."""
+    hora, loops = _pedido(datos)
+    if not zona_luz:
+        raise ErrorHorario("No se sabe la zona horaria de esta luz (ningún horario la dice, o dicen distintas): "
+                           "creá el primero en SmartLife.")
+    return {"alias_name": NOMBRE_NUEVO, "time": hora.strftime("%H:%M"), "timezone_id": zona_luz,
+            **_cuando(hora, loops, ahora), "functions": [{"code": "switch_led", "value": datos["prender"]}]}
+
+
+def cuerpo_editado(h, datos, zona_luz, ahora):
+    """El horario completo con la hora, los días y la acción nuevos (la nube pide todo).
+    El nombre va tal como está (vacío, si lo está). Errores: ErrorHorario."""
+    f = fila(h, ahora)
+    if not f["editable"]:
+        raise ErrorHorario(f"Este horario se edita en SmartLife ({f['motivo'].lower()}). No se cambió nada.")
+    hora, loops = _pedido(datos)
+    zona_h = h.get("timezone_id") or zona_luz
+    if not zona_h:
+        raise ErrorHorario("No se sabe la zona horaria de este horario: se edita en SmartLife.")
+    cuerpo = {"timer_id": id_de(h), "alias_name": h.get("alias_name") or "", "time": hora.strftime("%H:%M"),
+              "timezone_id": zona_h, **_cuando(hora, loops, ahora),
+              "functions": [{"code": "switch_led", "value": datos["prender"]}]}
+    if h.get("category"):
+        cuerpo["category"] = h["category"]
+    return cuerpo
+
+
+def cuerpo_de(h):
+    """El horario tal como está, como cuerpo de editar (para «Volver a como estaba»)."""
+    cuerpo = {"timer_id": id_de(h), "alias_name": h.get("alias_name") or ""}
+    for k in ("time", "timezone_id", "loops", "date", "functions", "category"):
+        if h.get(k) not in (None, ""):
+            cuerpo[k] = h[k]
+    return cuerpo
+
+
+def coincide(h, cuerpo):
+    """¿El horario quedó como el cuerpo mandado? (hora, días, fecha si es de una vez, acción)."""
+    if h is None or h.get("time") != cuerpo.get("time") or h.get("functions") != cuerpo.get("functions"):
+        return False
+    if (_mascara(h.get("loops")) or 0) != (_mascara(cuerpo.get("loops")) or 0):
+        return False
+    return "1" in str(cuerpo.get("loops")) or str(h.get("date") or "") == str(cuerpo.get("date") or "")
+
+
+def nombre_rechazado(texto):
+    """¿El error de la nube es por el nombre del horario (40004001 «alias_name param is illegal»)?"""
+    return "alias_name" in str(texto)

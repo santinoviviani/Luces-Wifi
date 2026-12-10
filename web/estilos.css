@@ -537,7 +537,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   transition: background var(--lento) var(--suave), color var(--lento) var(--suave), box-shadow var(--lento) var(--suave),
               filter var(--rapido), transform var(--medio) var(--resorte), opacity var(--medio);
 }
-.prendida .icono {
+.prendida .icono, .icono.encendido {
   background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--color-icono, #fff) 70%, #fff), var(--color-icono, #fff) 70%);
   color: var(--texto-icono, #2a2419);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.35),
@@ -549,7 +549,8 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .icono svg { width: 24px; height: 24px; stroke-width: 1.8; }
 .icono-luz .puntos circle { fill: currentColor; stroke: none; opacity: 0.45; transition: opacity var(--lento) var(--suave); }
 .icono-luz .destello { opacity: 0; transition: opacity var(--lento) var(--suave); }
-.prendida .icono-luz .puntos circle, .prendida .icono-luz .destello { opacity: 1; }
+.prendida .icono-luz .puntos circle, .prendida .icono-luz .destello,
+.icono.encendido .icono-luz .puntos circle, .icono.encendido .icono-luz .destello { opacity: 1; }
 
 /* ---------- brillo: nivel de la tarjeta ----------
    Arrastrar la tarjeta hacia los costados cambia el brillo (app.js). La capa
@@ -821,8 +822,41 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .ayuda-seccion { margin: -4px 4px 14px; color: var(--tenue); font-size: 14px; }
 
 .horarios { display: grid; gap: 16px; }
-.horarios-luz { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px 18px; min-width: 0; }
-.horarios-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.horarios-luz { display: flex; flex-direction: column; padding: 0; min-width: 0; }
+
+/* Encabezado de cada luz: un botón que abre y cierra el bloque (nombre, resumen y flecha) */
+.horarios-titulo { margin: 0; }
+.horarios-cabeza {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 18px 22px; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; border-radius: var(--radio);
+}
+.horarios-cabeza:focus-visible { outline: 2px solid var(--acento); outline-offset: -2px; }
+.horarios-nombre { font-size: 17px; font-weight: 600; }
+.horarios-resumen { flex: 1; color: var(--tenue); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.horarios-resumen.error-resumen { color: var(--rojo); }
+.horarios-cabeza svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; color: var(--tenue); transition: transform var(--medio) var(--suave); }
+.horarios-cabeza:hover svg, .horarios-cabeza:hover .horarios-resumen { color: var(--texto); }
+.horarios-cabeza[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+/* Altura suave: la fila de la grilla va de 0 a su contenido (movimiento reducido: sin animación) */
+.horarios-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--medio) var(--suave); }
+.horarios-luz.abierto .horarios-panel { grid-template-rows: 1fr; }
+.horarios-panel-dentro { min-height: 0; overflow: hidden; transition: padding var(--medio) var(--suave); }
+.horarios-panel-dentro > :first-child { margin-top: 0; }
+.horarios-luz.abierto .horarios-panel-dentro { display: flex; flex-direction: column; gap: 10px; padding: 0 22px 18px; }
+.horarios-luz:not(.abierto) .horarios-panel-dentro { display: flex; flex-direction: column; gap: 10px; padding: 0 22px; }
+.horarios-barra { display: flex; justify-content: flex-end; }
+
+/* Programación por grupos (todavía sin función) */
+.programacion-grupos { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; padding: 18px 22px; margin-bottom: 16px; }
+.programacion-grupos h3 { margin: 0 0 2px; }
+.programacion-grupos p { margin: 0; font-size: 14px; }
+.programacion-grupos .boton:disabled { opacity: .55; cursor: default; }
+.etiqueta-pronto { margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  background: color-mix(in srgb, currentColor 14%, transparent); }
 .reloj { margin: 0; font-size: 13.5px; color: var(--tenue); font-variant-numeric: tabular-nums; }
 .reloj-fila { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .boton.chico { padding: 6px 12px; font-size: 13.5px; border-radius: 10px; }
@@ -873,37 +907,6 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .tabla-revision tr.sin-cambio td { color: var(--tenue); }
 .tabla-revision.solo-cambios tr.sin-cambio { display: none; }
 .interruptor-fila { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-/* Interruptor de iOS: 51 × 31, perilla blanca con sombra, verde al estar activo */
-.interruptor {
-  position: relative;
-  flex: none;
-  width: 51px;
-  height: 31px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: var(--relleno);
-  cursor: pointer;
-  transition: background var(--medio) var(--suave);
-}
-.interruptor i {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  transition: transform var(--lento) var(--resorte), width var(--rapido) var(--suave);
-}
-.interruptor[aria-checked="true"] { background: var(--verde); }
-.interruptor[aria-checked="true"] i { transform: translateX(20px); }
-/* al apretar la perilla se estira un poco, como en iOS */
-.interruptor:active:not(:disabled) i { width: 33px; }
-.interruptor[aria-checked="true"]:active:not(:disabled) i { transform: translateX(14px); }
-.interruptor:disabled { opacity: 0.4; cursor: not-allowed; }
-.interruptor:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
 .motivo-interruptor { display: block; margin-top: 2px; font-size: 12px; }
 .detalle-pausa { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ambar); }
 /* Pausar desde la fila: el interruptor apagado y las dos opciones al lado */
@@ -915,7 +918,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   gap: 6px 8px;
   white-space: nowrap;
 }
-.opciones-pausa .interruptor { grid-row: span 2; }
+.opciones-pausa .boton-activo { grid-row: span 2; }
 .tabla-horarios td:nth-child(4) { min-width: 150px; }
 .opciones-pausa .boton { animation: aparece-opcion var(--medio) var(--resorte) both; }
 .opciones-pausa .boton:last-child { animation-delay: 40ms; }
@@ -939,8 +942,53 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .estado-pausa small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--tenue); }
 .estado-pausa .reloj-luz { display: inline; margin: 0; cursor: help; }
 /* Tuya (solo lectura): sin columna Lugar ni Editar, la tabla puede ser más angosta */
-.interruptor.solo-lectura:disabled { opacity: 0.7; cursor: default; }
-tr.apagado .interruptor.solo-lectura:disabled { opacity: 0.45; }
+/* Activo de una programación: el botón de las luces (.icono), más chico para la fila */
+.icono.boton-activo { width: 38px; height: 38px; --intensidad: 0.7; }
+.icono.boton-activo svg { width: 20px; height: 20px; }
+.icono.boton-activo:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+/* Deshabilitado (solo lectura, o no se puede apagar): igual en toda la sección, con el motivo abajo */
+.icono.boton-activo:disabled { opacity: 0.6; cursor: default; }
+/* Fila apagada: hora, días y acción atenuados (el botón ya se ve gris) */
+.tabla-horarios tr.apagado td.hora, .tabla-horarios tr.apagado .dias,
+.tabla-horarios tr.apagado .una-vez { opacity: 0.55; }
+.titulo-planes { margin: 18px 0 6px; font-size: 13px; font-weight: 600; color: var(--tenue); text-transform: uppercase; letter-spacing: 0.04em; }
+/* Planes: horario, días y activo. Despertar y Sueño alineados (horario y días miden lo
+   mismo en las dos tablas); tocar la fila abre la ventana del plan */
+.tabla-horarios.tabla-tuya.tabla-planes { min-width: 460px; }
+.tabla-horarios.tabla-planes td.hora { white-space: nowrap; }
+.tabla-horarios.tabla-planes th:nth-child(1) { width: 130px; }
+.tabla-horarios.tabla-planes th:nth-child(2) { width: 230px; }
+.tabla-horarios.tabla-planes td:nth-child(2) { white-space: nowrap; }
+.tabla-horarios.tabla-planes td:nth-child(3) { min-width: 0; }
+.fila-plan { cursor: pointer; }
+.fila-plan:focus-visible { outline: 2px solid var(--acento); outline-offset: -2px; }
+.pregunta-plan { display: inline-grid; justify-content: start; }
+/* Ventana de un horario de la nube (Tuya): los bloques ocultos se ocultan de verdad
+   (.botones es flex), y la confirmación de borrar con el botón en rojo */
+#dialogo-hn [hidden] { display: none; }
+#dialogo-hn .confirmar-borrar:not([hidden]) { display: grid; gap: 10px; }
+#dialogo-hn .confirmar-borrar p { margin: 0; color: var(--texto); }
+
+/* Magic Home en la ventana común: botones de arriba de la tabla y elegir qué reemplazar */
+.botones-fila { display: flex; gap: 8px; flex-wrap: wrap; }
+#dialogo-hn .segmento { flex-wrap: wrap; }
+.lista-reemplazo { display: grid; gap: 6px; }
+.opcion-reemplazo { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04); cursor: pointer; font-size: 14px; }
+.opcion-reemplazo:has(input:checked) { background: rgba(10, 132, 255, 0.16); }
+.opcion-reemplazo input { accent-color: var(--acento); margin: 0; }
+#hn-revision .resultado-revision h4, #hn-confirmar-cambios h4 { margin: 4px 0 6px; }
+.boton.principal.peligro-lleno { background: var(--rojo); color: #fff; }
+.boton.principal.peligro-lleno:hover:not(:disabled) { background: var(--rojo); filter: brightness(1.1); }
+.pregunta-plan .pregunta { font-size: 13.5px; }
+.pregunta-plan .respuestas { display: flex; gap: 6px; grid-column: 2; }
+.muestra.muestra-plan { width: 26px; height: 26px; margin: 0; }
+#dialogo-plan .fila-control { grid-template-columns: 110px 1fr 120px; }
+#dialogo-plan .fila-control[hidden] { display: none; }
+@media (max-width: 560px) {
+  #dialogo-plan .fila-control { grid-template-columns: 84px 1fr 76px; gap: 8px; }
+}
+#dialogo-plan input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .tabla-horarios.tabla-tuya { min-width: 380px; }
 .tabla-horarios.tabla-tuya td:nth-child(4) { min-width: 0; }
 .tabla-horarios.tabla-tuya td:first-child, .tabla-horarios.tabla-tuya th:first-child { color: inherit; }

@@ -1363,23 +1363,47 @@ function fechaCorta(texto) {
   return (texto || "").replace(/^(\S{3})\S*\s+([^,]+),\s*/, "$1 $2 ");
 }
 
-function htmlInterruptor(encendido, datos, deshabilitado, motivo) {
-  return `<span class="interruptor-fila">
-    <button type="button" role="switch" class="interruptor" aria-checked="${encendido}" ${datos}
-      ${deshabilitado ? `disabled title="${esc(motivo)}"` : ""}
-      aria-label="${encendido ? "Activo: tocá para apagarlo" : "Apagado: tocá para reactivarlo"}"><i></i></button></span>` +
+// El activo de una programación: el mismo botón redondo que prende y apaga las luces,
+// con el dibujo de la luz de la tarjeta. Prendido: del color de la programación (o blanco
+// cálido si no tiene), con brillo; apagado: gris mate. Sigue siendo un switch.
+let luzDibujando = null; // la luz de la tarjeta que se está dibujando (para el dibujo del botón)
+const BLANCO_CALIDO = [255, 214, 160];
+
+function htmlBotonActivo(encendido, { datos = "", deshabilitado = false, titulo = "", etiqueta, color = null,
+                                      soloLectura = false } = {}) {
+  const estilo = encendido ? estiloIcono(color || BLANCO_CALIDO) : "";
+  return `<button type="button" role="switch" class="icono boton-activo${encendido ? " encendido" : ""}${soloLectura ? " solo-lectura" : ""}"
+      aria-checked="${encendido}" ${datos} style="${estilo}" ${deshabilitado ? "disabled" : ""}
+      ${titulo ? `title="${esc(titulo)}"` : ""} aria-label="${esc(etiqueta)}">${iconoDe(luzDibujando ? luzDibujando.nombre : "")}</button>`;
+}
+
+// "Apagar programación de las 19:45" / "Prender programación de las 06:50"
+function etiquetaActivo(encendido, hora) {
+  return `${encendido ? "Apagar" : "Prender"} programación${hora && hora !== "—" ? ` de las ${hora}` : ""}`;
+}
+
+function htmlInterruptor(encendido, datos, deshabilitado, motivo, hora = "", color = null) {
+  return `<span class="interruptor-fila">` +
+    htmlBotonActivo(encendido, { datos, deshabilitado, titulo: deshabilitado ? motivo : "", color,
+                                 // deshabilitado: el estado (y por qué no se puede tocar), no la acción
+                                 etiqueta: deshabilitado
+                                   ? `Programación${hora && hora !== "—" ? ` de las ${hora}` : ""}: ${encendido ? "activa" : "apagada"}${motivo ? ` (${motivo})` : ""}`
+                                   : etiquetaActivo(encendido, hora) }) + `</span>` +
     (deshabilitado && motivo ? `<span class="tenue motivo-interruptor">${esc(motivo)}</span>` : "");
 }
 
-// Las dos opciones, en la fila. El interruptor (ya apagado) vuelve a dejarlo como estaba.
+// Al apagar, la misma pregunta que en las Tuya: "¿Solo esta vez?" Sí (lo saltea una vez)
+// o No (hasta que lo reactive). El interruptor (ya apagado) vuelve a dejarlo como estaba.
 function htmlOpcionesPausa(h) {
   const deUnaVez = Boolean(h.fecha);
-  return `<span class="opciones-pausa">
-    <button type="button" role="switch" class="interruptor" aria-checked="false" data-accion="cancelar-pausa"
-            aria-label="Dejarlo activo"><i></i></button>
-    <button type="button" class="boton chico" data-accion="pausar-modo" data-modo="una_vez" data-lugar="${h.lugar}"
-            ${deUnaVez ? 'disabled title="Es de una sola vez: solo se puede apagar hasta que lo reactives"' : ""}>Solo esta vez</button>
-    <button type="button" class="boton chico" data-accion="pausar-modo" data-modo="normal" data-lugar="${h.lugar}">Hasta que lo reactive</button>
+  return `<span class="opciones-pausa pregunta-plan">
+    ${htmlBotonActivo(false, { datos: 'data-accion="cancelar-pausa"', etiqueta: "Dejarlo activo" })}
+    <span class="pregunta">¿Solo esta vez?</span>
+    <span class="respuestas">
+      <button type="button" class="boton chico" data-accion="pausar-modo" data-modo="una_vez" data-lugar="${h.lugar}"
+              ${deUnaVez ? 'disabled title="Es de una sola vez: solo se puede apagar hasta que lo reactives"' : ""}>Sí</button>
+      <button type="button" class="boton chico" data-accion="pausar-modo" data-modo="normal" data-lugar="${h.lugar}">No</button>
+    </span>
   </span>`;
 }
 
@@ -1398,40 +1422,38 @@ function htmlEstadoPausa(p) {
     <small>${esc(p.motivo_auto || "")}</small></span>`;
 }
 
-function htmlCeldaLugar(lugar) {
-  return `<td class="lugar" title="${lugar === "—" ? "No está en la luz: guardado en la app" : `Lugar ${lugar} de la luz`}">${lugar}</td>`;
-}
-
+// Un lugar de la Magic Home: hora, días y el interruptor, como en las Tuya. Tocar la fila
+// abre la ventana del horario (editar o borrar); el lugar se ve en esa ventana.
 function htmlLugar(h, d = {}) {
-  let hora = h.hora || "—";
+  // Un desactivado con datos muestra la hora que tiene guardada
+  const hora = h.hora || (h.detalle && h.detalle.hora) || "—";
   let dias = "—";
-  let accion;
   let activo;
-  let clase = "lugar-" + h.estado;
+  let extra = "";
+  let clase = "fila-plan lugar-" + h.estado;
+  let que = "Horario";
   if (h.estado === "no-interpretado") {
-    accion = `<span class="no-interpretado">No se pudo interpretar</span> <span class="tenue">(${esc(h.motivo)})</span>`;
-    activo = "—";
+    activo = htmlInterruptor(false, "", true, `No se pudo interpretar (${h.motivo})`, h.hora);
   } else if (h.estado === "desactivado") {
     // Inactivo pero con datos guardados: flux_led lo trata como vacío
-    accion = `<span class="no-interpretado">Desactivado (con datos)</span>` +
-      (h.detalle ? ` <span class="tenue">(${esc(resumenHorario(h.detalle))})</span>` : "");
-    activo = "No";
+    clase += " apagado";
+    activo = htmlInterruptor(false, "", true, "Lo desactivó la app original", h.hora);
   } else {
     dias = htmlDias(h);
-    const muestra = h.color
-      ? `<span class="muestra" style="background: rgb(${h.color.map(Number).join(",")})" aria-hidden="true"></span>`
-      : "";
-    accion = muestra + esc(h.accion);
+    que = h.accion || que;
     if (h.pausa_id) {
       // "Solo esta vez" de varios días: sigue en la luz sin ese día; el interruptor lo devuelve
       clase += " apagado";
-      accion += htmlEstadoPausa((d.pausados || []).find((x) => x.id === h.pausa_id) ||
-                                { tipo: "una_vez", auto: true, proximo: h.saltea });
+      extra = htmlEstadoPausa((d.pausados || []).find((x) => x.id === h.pausa_id) ||
+                              { tipo: "una_vez", auto: true, proximo: h.saltea });
       activo = d.ocupado === "p" + h.pausa_id ? htmlTrabajando("Reactivando…")
         : htmlInterruptor(false, `data-accion="reactivar" data-id="${esc(h.pausa_id)}"`,
-                          d.pausadosBloqueado || Boolean(d.ocupado), "");
+                          d.pausadosBloqueado || Boolean(d.ocupado), "", h.hora);
     } else if (h.no_pausable === undefined) {
-      activo = "Sí";
+      // Lectura sin datos de pausa (la que vuelve después de escribir): se ve activo; "Leer de nuevo" lo habilita
+      activo = `<span class="interruptor-fila">${htmlBotonActivo(true, {
+        deshabilitado: true, color: h.color, titulo: "Tocá «Leer de nuevo» para poder apagarlo",
+        etiqueta: `Programación${h.hora ? ` de las ${h.hora}` : ""}: activa` })}</span>`;
     } else if (d.ocupado === "l" + h.lugar) {
       activo = htmlTrabajando("Apagando…");
     } else if (d.opciones === h.lugar) {
@@ -1439,29 +1461,28 @@ function htmlLugar(h, d = {}) {
     } else {
       const motivo = d.pausadosBloqueado ? "Apagar no está disponible: revisá el aviso de pausados" : h.no_pausable;
       activo = htmlInterruptor(true, `data-accion="pausar" data-lugar="${h.lugar}"`,
-                               Boolean(motivo) || Boolean(d.ocupado), motivo || "");
+                               Boolean(motivo) || Boolean(d.ocupado), motivo || "", h.hora, h.color);
     }
   }
-  return `<tr class="${clase}">${htmlCeldaLugar(h.lugar)}<td class="hora">${esc(hora)}</td>
-    <td>${dias}</td><td>${accion}</td><td>${activo}</td>
-    <td><button class="boton chico" data-accion="editar-horario" data-lugar="${h.lugar}"
-                aria-label="Editar lugar ${h.lugar}">Editar</button></td></tr>`;
+  return `<tr class="${clase}" data-horario-magic data-lugar="${h.lugar}" tabindex="0" title="Ver y editar el horario"
+      aria-label="${esc(que)} a las ${esc(hora)}: ver y editar">
+    <td class="hora">${esc(hora)}</td><td>${dias}</td><td>${activo}${extra}</td></tr>`;
 }
 
-// Un apagado que no está en la luz (guardado en la app): misma fila que los demás
+// Un apagado que no está en la luz (guardado en la app): se reactiva con su interruptor
 function htmlFilaPausada(p, d) {
   const h = p.horario;
   const activo = d.ocupado === "p" + p.id ? htmlTrabajando("Reactivando…")
     : htmlInterruptor(false, `data-accion="reactivar" data-id="${esc(p.id)}"`,
-                      d.pausadosBloqueado || Boolean(d.ocupado), "");
-  return `<tr class="lugar-pausado apagado">${htmlCeldaLugar("—")}<td class="hora">${esc(h.hora || "—")}</td>
+                      d.pausadosBloqueado || Boolean(d.ocupado), "", h.hora);
+  return `<tr class="fila-plan lugar-pausado apagado" title="Guardado en la app: se reactiva con el interruptor">
+    <td class="hora">${esc(h.hora || "—")}</td>
     <td>${h.estado === "activo" ? htmlDias(h) : "—"}</td>
-    <td>${htmlResumenAccion(h)}${htmlEstadoPausa(p)}</td>
-    <td>${activo}</td><td></td></tr>`;
+    <td>${activo}${htmlEstadoPausa(p)}</td></tr>`;
 }
 
-// Todas las filas ordenadas por hora (las que no tienen hora, al final) y,
-// en vez de una fila por lugar vacío, una línea con cuántos quedan libres.
+// Todas las filas ordenadas por hora (las que no tienen hora, al final). Los lugares
+// vacíos no se muestran: el botón "+ Horario" dice si queda alguno libre.
 function filasHorarios(d) {
   const enLuz = new Set(d.lugares.map((h) => h.pausa_id).filter(Boolean));
   const filas = [];
@@ -1472,29 +1493,88 @@ function filasHorarios(d) {
     if (!enLuz.has(p.id)) filas.push({ hora: p.horario.hora, lugar: 9, html: htmlFilaPausada(p, d) });
   }
   filas.sort((a, b) => (a.hora || "99:99").localeCompare(b.hora || "99:99") || a.lugar - b.lugar);
-  const libres = d.lugares.filter((h) => h.estado === "vacio");
-  const texto = libres.length === 0 ? "Sin lugares libres"
-    : libres.length === 1 ? "1 lugar libre" : `${libres.length} lugares libres`;
-  const agregar = libres.length
-    ? ` <button class="boton chico" data-accion="editar-horario" data-lugar="${libres[0].lugar}">Agregar</button>`
-    : "";
-  return filas.map((f) => f.html).join("") +
-    `<tr class="libres"><td colspan="6"><span class="tenue">${texto}</span>${agregar}</td></tr>`;
+  return filas.length ? filas.map((f) => f.html).join("")
+    : '<tr class="libres"><td colspan="3"><span class="tenue">No hay horarios en la luz</span></td></tr>';
+}
+
+function htmlNuevoMagic(d) {
+  const libres = d.lugares.filter((h) => h.estado === "vacio").length;
+  return libres
+    ? `<button type="button" class="boton chico" data-accion="mh-nuevo"
+         title="${libres === 1 ? "Queda 1 lugar libre" : `Quedan ${libres} lugares libres`}">+ Horario</button>`
+    : `<button type="button" class="boton chico" data-accion="mh-nuevo"
+         title="Los 6 lugares de la luz están ocupados: se puede reemplazar uno">+ Horario <span class="tenue">(sin lugar libre)</span></button>`;
 }
 
 function htmlAvisosPausados(d) {
   return d.pausadosAviso ? `<p class="aviso error-horarios" role="alert">${esc(d.pausadosAviso)}</p>` : "";
 }
 
-function htmlResumenAccion(h) {
-  const muestra = h.color
-    ? `<span class="muestra" style="background: rgb(${h.color.map(Number).join(",")})" aria-hidden="true"></span>`
-    : "";
-  return muestra + esc(h.accion || resumenHorario(h));
+// Un bloque por luz, cerrado al abrir la app. Abierto o cerrado se guarda aparte de las
+// lecturas: releer o escribir redibuja el bloque, pero no lo cierra.
+const bloquesAbiertos = new Set(); // ids de luz con el bloque abierto
+
+function plural(n, uno, varios) {
+  return `${n} ${n === 1 ? uno : varios}`;
+}
+
+// "6 horarios · 5 activos" (y en el Velador, "· 5 planes"); antes de leer, "tocá para ver"
+function resumenBloque(d) {
+  if (!d) return "tocá para ver";
+  if (d.estado === "leyendo") return "Leyendo…";
+  if (d.estado === "error") return "No se pudo leer";
+  let total, activos;
+  if (d.tipo === "tuya") {
+    total = d.horarios.length;
+    activos = d.horarios.filter((h) => h.activo === true && !h.vencido).length;
+  } else {
+    const usados = d.lugares.filter((h) => h.estado !== "vacio");
+    const enLuz = new Set(usados.map((h) => h.pausa_id).filter(Boolean));
+    total = usados.length + (d.pausados || []).filter((p) => !enLuz.has(p.id)).length;
+    activos = usados.filter((h) => h.estado === "activo" && !h.pausa_id).length;
+  }
+  let texto = total ? `${plural(total, "horario", "horarios")} · ${plural(activos, "activo", "activos")}` : "Sin horarios";
+  if (d.tipo === "tuya" && d.planes && !d.planesError) {
+    const planes = ["despertar", "sueno"].reduce((n, k) => n + (d.planes[k] && !d.planes[k].error ? d.planes[k].planes.length : 0), 0);
+    texto += ` · ${plural(planes, "plan", "planes")}`;
+  }
+  return texto;
+}
+
+function alternarBloque(l) {
+  const abrir = !bloquesAbiertos.has(l.id);
+  if (abrir) bloquesAbiertos.add(l.id);
+  else bloquesAbiertos.delete(l.id);
+  if (!abrir) cerrarOpcionesPausa(false);
+  dibujarHorarios();
+  // Se lee solo la primera vez que se abre (después, con "Leer de nuevo")
+  if (abrir && !horariosDeLuz[l.id]) leerHorariosDe(l);
 }
 
 function htmlHorariosLuz(l) {
-  const d = horariosDeLuz[l.id] || { estado: "leyendo" };
+  const d = horariosDeLuz[l.id];
+  const abierto = bloquesAbiertos.has(l.id);
+  return `
+    <article class="tarjeta horarios-luz${abierto ? " abierto" : ""}" data-horarios="${l.id}">
+      <h3 class="horarios-titulo">
+        <button type="button" class="horarios-cabeza" data-accion="desplegar-luz" id="bloque-boton-${l.id}"
+                aria-expanded="${abierto}" aria-controls="bloque-${l.id}">
+          <span class="horarios-nombre">${esc(l.nombre)}</span>
+          <span class="horarios-resumen${d && d.estado === "error" ? " error-resumen" : ""}">${esc(resumenBloque(d))}</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </h3>
+      <div class="horarios-panel" id="bloque-${l.id}" role="region" aria-labelledby="bloque-boton-${l.id}">
+        <div class="horarios-panel-dentro" ${abierto ? "" : "inert"}>${abierto || d ? htmlCuerpoHorarios(l, d) : ""}</div>
+      </div>
+    </article>`;
+}
+
+function htmlCuerpoHorarios(l, d) {
+  d = d || { estado: "leyendo" };
+  luzDibujando = l;
+  const releer = `<div class="horarios-barra"><button type="button" class="boton chico" data-accion="releer-luz"
+      ${d.estado === "leyendo" ? "disabled" : ""}>Leer de nuevo</button></div>`;
   let cuerpo;
   if (d.estado === "leyendo") {
     cuerpo = '<p class="aviso">Leyendo…</p>';
@@ -1506,62 +1586,175 @@ function htmlHorariosLuz(l) {
     cuerpo = `
       <div class="reloj-fila">
         <p class="reloj">${esc(textoReloj(d.reloj))}</p>
-        <button class="boton chico" data-accion="poner-en-hora">Poner en hora</button>
+        <span class="botones-fila">
+          <button class="boton chico" data-accion="poner-en-hora">Poner en hora</button>
+          ${htmlNuevoMagic(d)}
+        </span>
       </div>
       <p class="aviso">${esc(d.aviso || "")}</p>
       ${htmlAvisosPausados(d)}
       <div class="tabla-desliza">
-        <table class="tabla-horarios">
-          <thead><tr><th class="lugar">Lugar</th><th>Hora</th><th>Días</th><th>Acción</th><th>Activo</th><th><span class="solo-lector">Editar</span></th></tr></thead>
+        <table class="tabla-horarios tabla-tuya tabla-planes">
+          <thead><tr><th>Hora</th><th>Días</th><th>Activo</th></tr></thead>
           <tbody>${filasHorarios(d)}</tbody>
         </table>
       </div>`;
   }
-  return `
-    <article class="tarjeta horarios-luz" data-horarios="${l.id}">
-      <div class="horarios-cabeza">
-        <h3>${esc(l.nombre)}</h3>
-        <span class="indicador ind-${d.estado === "leyendo" ? "consultando" : d.estado === "error" ? "error" : "apagada"}"><i></i></span>
-      </div>
-      ${cuerpo}
-    </article>`;
+  return releer + cuerpo;
 }
 
 function dibujarHorarios() {
-  const html = luces.filter((l) => l.tieneHorarios).map(htmlHorariosLuz).join("");
+  const html = luces.filter((l) => l.tieneHorarios)
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+    .map(htmlHorariosLuz).join("");
   parcharHijos(document.getElementById("horarios"), desdeHtml(html));
 }
 
 // Lo que la pantalla guarda de una lectura (también de la que viene después de escribir)
-// Tuya: los horarios están en su nube. Solo lectura (se editan en SmartLife).
+// Tuya: los horarios simples están en su nube. La fila muestra hora, días y el
+// interruptor; tocar la fila abre la ventana del horario (hora, días, prender o apagar,
+// borrar). Apagar uno semanal pregunta "¿Solo esta vez?" en la misma fila; prender es un
+// toque. Los resguardos corren en el servidor, en silencio.
+function claveHn(n) {
+  return `hn:${n}`;
+}
+function htmlEstadoHorarioNube(h) {
+  if (!h.pausa) return '<span class="estado-pausa">Apagado</span>';
+  if (h.pausa.auto) return `<span class="estado-pausa">Apagado solo esta vez · vuelve ${esc(h.pausa.vuelve)}</span>`;
+  return `<span class="estado-pausa">Apagado solo esta vez · no vuelve solo, tocá el interruptor
+    <small>${esc(h.pausa.motivo || "")}</small></span>`;
+}
+function htmlActivoHorarioNube(h, d) {
+  const clave = claveHn(h.n);
+  if (d.ocupado === clave) return htmlTrabajando(h.activo ? "Apagando…" : "Prendiendo…");
+  if (d.opciones === clave) {
+    return `<span class="opciones-pausa pregunta-plan">
+      ${htmlBotonActivo(false, { datos: 'data-accion="hn-cancelar"', etiqueta: "Dejarlo activo" })}
+      <span class="pregunta">¿Solo esta vez?</span>
+      <span class="respuestas">
+        <button type="button" class="boton chico" data-accion="hn-apagar-como" data-solo="1">Sí</button>
+        <button type="button" class="boton chico" data-accion="hn-apagar-como" data-solo="0">No</button>
+      </span>
+    </span>`;
+  }
+  if (typeof h.activo !== "boolean") return htmlInterruptor(false, "", true, "Estado desconocido: se cambia en SmartLife", h.hora);
+  if (h.vencido) return htmlInterruptor(h.activo, "", true, "Vencido: tocá la fila para elegir otra hora", h.hora);
+  return htmlInterruptor(h.activo, `data-accion="${h.activo ? "hn-apagar" : "hn-prender"}"`,
+                         Boolean(d.ocupado), "", h.hora) + (h.activo ? "" : htmlEstadoHorarioNube(h));
+}
+function htmlFilaHorarioNube(h, d) {
+  const dias = h.sin_dias ? "—" : htmlDias(h);
+  const que = h.prender === null ? esc(h.accion) : h.prender ? "Prende" : "Apaga";
+  return `<tr class="fila-plan${h.vencido || h.activo === false ? " apagado" : ""}" data-horario-nube data-n="${h.n}"
+      tabindex="0" title="Ver y editar el horario" aria-label="${esc(que)} a las ${esc(h.hora || "—")}: ver y editar">
+    <td class="hora">${esc(h.hora || "—")}</td><td>${dias}</td><td>${htmlActivoHorarioNube(h, d)}</td></tr>`;
+}
 function htmlHorariosTuya(d) {
   const filas = d.horarios.length
-    ? d.horarios.map((h) => {
-      // Interruptor de solo lectura: muestra el estado, todavía no cambia nada
-      const vencido = h.vencido ? '<span class="tenue">Vencido</span>' : "";
-      const activo = typeof h.activo === "boolean"
-        ? `<span class="interruptor-fila"><button type="button" role="switch" class="interruptor solo-lectura"
-            aria-checked="${h.activo}" disabled title="Solo lectura: se cambia en SmartLife"
-            aria-label="${h.activo ? "Activo" : "Apagado"} (solo lectura)"><i></i></button>${vencido}</span>`
-        : (vencido || "—");
-      const accion = h.otro ? `<span class="tenue">${esc(h.accion)}</span>` : esc(h.accion);
-      const apagado = h.vencido || h.activo === false ? "apagado" : "";
-      return `<tr class="${apagado}"><td class="hora">${esc(h.hora || "—")}</td>
-        <td>${h.sin_dias ? "—" : htmlDias(h)}</td><td>${accion}</td><td>${activo}</td></tr>`;
-    }).join("")
-    : '<tr class="libres"><td colspan="4"><span class="tenue">No hay horarios en la nube</span></td></tr>';
+    ? d.horarios.map((h) => htmlFilaHorarioNube(h, d)).join("")
+    : '<tr class="libres"><td colspan="3"><span class="tenue">No hay horarios en la nube</span></td></tr>';
+  const aviso = d.horariosAviso ? `<p class="aviso error-horarios" role="alert">${esc(d.horariosAviso)}</p>` : "";
+  const crear = d.puedeCrear
+    ? '<button type="button" class="boton chico" data-accion="hn-nuevo">+ Horario</button>'
+    : '<span class="tenue" title="Ningún horario dice la zona horaria de la luz">Para crear el primero, usá SmartLife</span>';
   return `
-    <p class="reloj">Nube de Tuya · solo lectura</p>
+    <div class="reloj-fila"><p class="reloj">Nube de Tuya</p>${crear}</div>
+    ${aviso}
     <div class="tabla-desliza">
-      <table class="tabla-horarios tabla-tuya">
-        <thead><tr><th>Hora</th><th>Días</th><th>Acción</th><th>Activo</th></tr></thead>
+      <table class="tabla-horarios tabla-tuya tabla-planes">
+        <thead><tr><th>Hora</th><th>Días</th><th>Activo</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table>
+    </div>
+    ${d.planes === undefined ? "" : htmlPlanesTuya(d)}`;
+}
+
+// Planes de sueño y despertar (SmartLife). La fila muestra solo horario, días y el
+// interruptor; los detalles (transición, duración, color) están en la ventana del plan,
+// que se abre al tocar la fila. Apagar pregunta "¿Solo esta vez?" en la misma fila.
+function textoMinutos(m) {
+  const h = Math.floor(m / 60), r = m % 60;
+  return h && r ? `${h} h ${String(r).padStart(2, "0")}` : h ? `${h} h` : `${r} min`;
+}
+function hsvARgb(tono, sat, val) {
+  const h = (((tono % 360) + 360) % 360) / 60, s = sat / 100, v = val / 100;
+  const c = v * s, x = c * (1 - Math.abs((h % 2) - 1)), m = v - c;
+  const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x]
+    : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+  return [r, g, b].map((k) => Math.round((k + m) * 255));
+}
+function clavePlan(dato, n) {
+  return `plan:${dato}:${n}`;
+}
+// Lo que dice la fila de un plan apagado
+function htmlEstadoPlan(p) {
+  if (!p.pausa) return '<span class="estado-pausa">Apagado</span>';
+  if (p.pausa.auto) return `<span class="estado-pausa">Apagado solo esta vez · vuelve ${esc(p.pausa.vuelve)}</span>`;
+  return `<span class="estado-pausa">Apagado solo esta vez · no vuelve solo, tocá el interruptor
+    <small>${esc(p.pausa.motivo || "")}</small></span>`;
+}
+function htmlActivoPlan(p, dato, d) {
+  const clave = clavePlan(dato, p.n);
+  if (d.ocupado === clave) return htmlTrabajando(p.activo ? "Apagando…" : "Prendiendo…");
+  if (d.opciones === clave) {
+    return `<span class="opciones-pausa pregunta-plan">
+      ${htmlBotonActivo(false, { datos: 'data-accion="plan-cancelar"', etiqueta: "Dejarlo activo" })}
+      <span class="pregunta">¿Solo esta vez?</span>
+      <span class="respuestas">
+        <button type="button" class="boton chico" data-accion="plan-apagar-como" data-solo="1">Sí</button>
+        <button type="button" class="boton chico" data-accion="plan-apagar-como" data-solo="0">No</button>
+      </span>
+    </span>`;
+  }
+  if (typeof p.activo !== "boolean") {
+    return htmlInterruptor(false, "", true, "Estado desconocido: se cambia en SmartLife");
+  }
+  const color = p.color ? hsvARgb(p.color.tono, p.color.saturacion, 100) : null;
+  return htmlInterruptor(p.activo, `data-accion="${p.activo ? "plan-apagar" : "plan-prender"}"`,
+                         Boolean(d.ocupado), "", p.inicio, color) + (p.activo ? "" : htmlEstadoPlan(p));
+}
+function htmlFilaPlan(p, dato, d) {
+  const dias = p.dias ? htmlDias(p) : `<span class="una-vez">${esc(p.texto_dias)}</span>`;
+  return `<tr class="fila-plan${p.activo === false ? " apagado" : ""}" data-plan data-dato="${dato}" data-n="${p.n}"
+      tabindex="0" title="Ver y editar el plan" aria-label="${dato === "despertar" ? "Despertar" : "Sueño"} de ${esc(p.inicio)} a ${esc(p.fin)}: ver y editar">
+    <td class="hora">${esc(p.inicio)} ~ ${esc(p.fin)}</td><td>${dias}</td><td>${htmlActivoPlan(p, dato, d)}</td></tr>`;
+}
+function htmlBloquePlanes(titulo, dato, d) {
+  const bloque = d.planes[dato];
+  const nombre = dato === "despertar" ? "despertar" : "sueño";
+  let cuerpo;
+  if (!bloque) {
+    cuerpo = `<p class="aviso">Sin datos de ${nombre}.</p>`;
+  } else if (bloque.error) {
+    cuerpo = `<p class="aviso error-horarios">${esc(bloque.error)}</p>`;
+  } else {
+    const filas = bloque.planes.length
+      ? bloque.planes.map((p) => htmlFilaPlan(p, dato, d)).join("")
+      : `<tr class="libres"><td colspan="3"><span class="tenue">No hay planes de ${nombre}</span></td></tr>`;
+    cuerpo = `<div class="tabla-desliza">
+      <table class="tabla-horarios tabla-tuya tabla-planes">
+        <thead><tr><th>Horario</th><th>Días</th><th>Activo</th></tr></thead>
         <tbody>${filas}</tbody>
       </table>
     </div>`;
+  }
+  return `<h4 class="titulo-planes">${titulo}</h4>${cuerpo}`;
+}
+function htmlPlanesTuya(d) {
+  if (d.planesError) {
+    return `<h4 class="titulo-planes">Despertar y sueño</h4><p class="aviso error-horarios">${esc(d.planesError)}</p>`;
+  }
+  const aviso = d.planesAviso ? `<p class="aviso error-horarios" role="alert">${esc(d.planesAviso)}</p>` : "";
+  return aviso + htmlBloquePlanes("Despertar", "despertar", d) + htmlBloquePlanes("Sueño", "sueno", d);
 }
 
 function datosHorarios(r) {
-  if (r.tipo === "tuya") return { estado: "ok", tipo: "tuya", horarios: r.horarios || [] };
+  if (r.tipo === "tuya") {
+    return { estado: "ok", tipo: "tuya", horarios: r.horarios || [], huellaHorarios: r.huella_horarios || "",
+             puedeCrear: Boolean(r.puede_crear), horariosAviso: r.horarios_aviso || "",
+             planes: r.planes, planesError: r.planes_error || "", planesAviso: r.planes_aviso || "",
+             tonoEditable: Boolean(r.tono_editable) };
+  }
   return { estado: "ok", lugares: r.lugares, reloj: r.reloj, huella: r.huella, admiteBlanco: r.admite_blanco,
            pausados: r.pausados || [], pausadosAviso: r.pausados_aviso || "",
            pausadosBloqueado: Boolean(r.pausados_bloqueado), pausadosVencidos: r.pausados_vencidos || 0 };
@@ -1584,20 +1777,16 @@ async function leerHorariosDe(l) {
   dibujarHorarios();
 }
 
-function leerHorarios() {
-  luces.filter((l) => l.tieneHorarios).forEach(leerHorariosDe); // cada luz por separado
-}
-
-document.getElementById("abrir-horarios").addEventListener("click", (e) => {
-  const boton = e.currentTarget;
-  const abrir = boton.getAttribute("aria-expanded") !== "true";
-  boton.setAttribute("aria-expanded", String(abrir));
-  document.getElementById("horarios-cuerpo").hidden = !abrir;
-  document.getElementById("leer-horarios").hidden = !abrir;
-  if (abrir) leerHorarios(); // entrar a la sección = leer
+// Abrir o cerrar el bloque de una luz, y "Leer de nuevo" (cada luz por separado; el
+// servidor toma el candado de esa luz). Nada se lee solo al abrir la app.
+document.getElementById("horarios").addEventListener("click", (e) => {
+  const boton = e.target.closest('[data-accion="desplegar-luz"], [data-accion="releer-luz"]');
+  if (!boton || boton.disabled) return;
+  const l = luzDeElemento(boton);
+  if (!l) return;
+  if (boton.dataset.accion === "desplegar-luz") alternarBloque(l);
+  else leerHorariosDe(l);
 });
-
-document.getElementById("leer-horarios").addEventListener("click", leerHorarios);
 
 // ---------- poner en hora (con confirmación) ----------
 
@@ -1619,7 +1808,7 @@ function abrirPonerEnHora(l) {
 }
 
 document.getElementById("horarios").addEventListener("click", (e) => {
-  const boton = e.target.closest('[data-accion="poner-en-hora"], [data-accion="editar-horario"], ' +
+  const boton = e.target.closest('[data-accion="poner-en-hora"], ' +
                                  '[data-accion="pausar"], [data-accion="reactivar"], [data-accion="pausar-modo"], ' +
                                  '[data-accion="cancelar-pausa"]');
   if (!boton) return;
@@ -1633,7 +1822,6 @@ document.getElementById("horarios").addEventListener("click", (e) => {
   else if (boton.dataset.accion === "pausar-modo") {
     hacerPausa(l, "pausar", { lugar: Number(boton.dataset.lugar), modo: boton.dataset.modo });
   } else if (boton.dataset.accion === "reactivar") hacerPausa(l, "reactivar", { id: boton.dataset.id });
-  else abrirEditorHorario(l, Number(boton.dataset.lugar));
 });
 
 document.getElementById("reloj-cancelar").addEventListener("click", () => dialogoReloj.close());
@@ -1662,9 +1850,6 @@ document.getElementById("form-reloj").addEventListener("submit", async (e) => {
 
 // ---------- editar un horario (etapa 3a: "Revisar" relee y simula; no escribe nada) ----------
 
-const dialogoHorario = document.getElementById("dialogo-horario");
-const editor = { luz: null, lugar: 0, huella: "", dias: [], accion: "color", revisado: null };
-
 function resumenHorario(h) {
   if (!h) return "—";
   if (h.estado === "vacio") return "Vacío";
@@ -1682,84 +1867,6 @@ function htmlResumen(h) {
   const clase = !h ? "" : h.estado === "vacio" ? "tenue"
     : h.estado === "no-interpretado" || h.estado === "desactivado" ? "no-interpretado" : "";
   return `<span class="${clase}">${muestra}${esc(resumenHorario(h))}</span>`;
-}
-
-function dibujarDiasEditor() {
-  document.getElementById("h-dias").innerHTML = editor.dias.map((on, k) =>
-    `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
-             aria-label="${NOMBRES_DIAS[k]}">${LETRAS_DIAS[k]}</button>`).join("");
-}
-
-function dibujarAccionEditor() {
-  const blanco = horariosDeLuz[editor.luz.id].admiteBlanco;
-  const opciones = [["color", "Prender con color"], ["como_estaba", "Prender como estaba"],
-                    ...(blanco ? [["blanco", "Blanco cálido"]] : []), ["apagar", "Apagar"]];
-  document.getElementById("h-accion").innerHTML = opciones.map(([valor, texto]) =>
-    `<button type="button" data-valor="${valor}" aria-pressed="${editor.accion === valor}">${texto}</button>`).join("");
-  document.getElementById("h-campos-color").hidden = editor.accion !== "color";
-  document.getElementById("h-campos-blanco").hidden = editor.accion !== "blanco";
-  document.getElementById("h-ayuda-como-estaba").hidden = editor.accion !== "como_estaba";
-}
-
-function limpiarRevision() {
-  editor.revisado = null; // cualquier cambio obliga a revisar de nuevo antes de escribir
-  document.getElementById("horario-resultado").innerHTML = "";
-  document.getElementById("horario-error").textContent = "";
-}
-
-function abrirEditorHorario(l, lugar) {
-  const d = horariosDeLuz[l.id];
-  if (!d || d.estado !== "ok") return;
-  const actual = d.lugares[lugar - 1];
-  // Un lugar desactivado con datos arranca con esos datos (si se entienden)
-  const h = actual.estado === "desactivado" && actual.detalle && actual.detalle.estado === "activo"
-    ? actual.detalle : actual;
-  editor.luz = l;
-  editor.lugar = lugar;
-  editor.huella = d.huella; // lo que se ve ahora: si la luz cambió, "Revisar" lo detecta
-  const [hh, mm] = (h.hora || "07:00").split(":").map(Number);
-  document.getElementById("h-hora").value = String(hh).padStart(2, "0");
-  document.getElementById("h-minuto").value = String(mm).padStart(2, "0");
-  editor.dias = h.dias ? [...h.dias] : h.estado === "vacio" ? Array(7).fill(true) : Array(7).fill(false);
-  if (h.estado === "activo" && h.accion === "Apagar") editor.accion = "apagar";
-  else if (h.estado === "activo" && h.accion === "Prender (como estaba)") editor.accion = "como_estaba";
-  else if (h.estado === "activo" && /^Blanco cálido/.test(h.accion) && d.admiteBlanco) editor.accion = "blanco";
-  else editor.accion = "color";
-  const color = h.color || [255, 140, 40];
-  const mayor = Math.max(...color) || 255;
-  document.getElementById("h-color").value = aHex(color.map((c) => Math.round(c * 255 / mayor)));
-  document.getElementById("h-brillo").value = h.color ? Math.max(1, Math.round(mayor * 100 / 255)) : 100;
-  const nivel = /Blanco cálido (\d+)/.exec(h.accion || "");
-  document.getElementById("h-nivel").value = nivel ? Math.max(1, Number(nivel[1])) : 100;
-  actualizarValores();
-  document.getElementById("horario-titulo").textContent = `Editar lugar ${lugar} · ${l.nombre}`;
-  document.getElementById("horario-antes").textContent = "Ahora: " + resumenHorario(actual);
-  dibujarDiasEditor();
-  dibujarAccionEditor();
-  limpiarRevision();
-  document.getElementById("horario-revisar").disabled = false;
-  dialogoHorario.showModal();
-}
-
-function actualizarValores() {
-  document.getElementById("h-brillo-valor").textContent = document.getElementById("h-brillo").value + " %";
-  document.getElementById("h-nivel-valor").textContent = document.getElementById("h-nivel").value + " %";
-}
-
-function horarioDelEditor() {
-  const datos = {
-    hora: Number(document.getElementById("h-hora").value),
-    minuto: Number(document.getElementById("h-minuto").value),
-    dias: editor.dias,
-    accion: editor.accion,
-  };
-  if (editor.accion === "color") {
-    datos.color = deHex(document.getElementById("h-color").value);
-    datos.brillo = Number(document.getElementById("h-brillo").value);
-  } else if (editor.accion === "blanco") {
-    datos.nivel = Number(document.getElementById("h-nivel").value);
-  }
-  return datos;
 }
 
 // Qué pasa en cada lugar, en palabras de la pantalla. Solo cambia cómo se muestra:
@@ -1793,7 +1900,7 @@ function filaCambio(lugar, antes, despues, texto, clase) {
 
 // Tabla "Antes → Después" con solo lo que cambia. Lo que se corre o se borra se ve siempre;
 // lo que no cambia queda detrás de "Ver todos" (si conVerTodos), o no se muestra.
-function htmlCambios(r, conVerTodos, lugarPedido = editor.lugar) {
+function htmlCambios(r, conVerTodos, lugarPedido) {
   const visibles = [];
   const ocultas = [];
   let ocultasConVacio = false;
@@ -1825,84 +1932,6 @@ function htmlCambios(r, conVerTodos, lugarPedido = editor.lugar) {
       <tbody>${filas.join("")}</tbody></table></div>${pie}`;
 }
 
-function htmlRevision(r) {
-  const partes = [];
-  // El cambio pedido, con la acción escrita completa (por ejemplo "Prender (como estaba)")
-  if (r.nuevo) {
-    partes.push(`<p class="cambio-pedido">Lugar ${editor.lugar}: ${htmlResumen(r.reemplazado)} ` +
-                `<span aria-label="pasa a">→</span> <strong>${htmlResumen(r.nuevo)}</strong></p>`);
-  }
-  if (r.bloqueos.length) {
-    partes.push(`<div class="bloqueo" role="alert"><strong>No se podría escribir.</strong>` +
-      r.bloqueos.map((b) => {
-        const bytes = (b.bytes || []).map((x) =>
-          `<li>Byte ${x.byte} (${esc(x.nombre)}): ${esc(x.antes)} → ${esc(x.despues)}</li>`).join("");
-        return `<p>${b.lugar ? `Lugar ${b.lugar}` : "La luz"}${b.horario ? ` (${esc(resumenHorario(b.horario))})` : ""}: ` +
-               `${esc(b.motivo)}.</p>${bytes ? `<ul>${bytes}</ul>` : ""}`;
-      }).join("") + "</div>");
-  }
-  if (r.filas.length) partes.push(htmlCambios(r, true));
-  if (!r.bloqueos.length && r.huella_plan && r.nuevo) {
-    // El botón dice qué pasa. Lo que se escribe es exactamente lo revisado (huella_plan).
-    const verbo = r.reemplazado && r.reemplazado.estado === "vacio" ? "Escribir en el" : "Reemplazar";
-    partes.push(`<div class="confirmar-escritura">
-      <p class="nota-simulacion">Todavía no se mandó nada a la luz. Antes de escribir se guarda un respaldo
-        y después se vuelve a leer para verificar.</p>
-      <button type="button" class="boton principal" data-accion="escribir-horario">
-        ${verbo} lugar ${editor.lugar} (${esc(resumenHorario(r.nuevo))})</button>
-    </div>`);
-  } else {
-    partes.push(`<p class="nota-simulacion">No se mandó nada a la luz.</p>`);
-  }
-  return partes.join("");
-}
-
-document.getElementById("h-dias").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-dia]");
-  if (!b) return;
-  editor.dias[Number(b.dataset.dia)] = !editor.dias[Number(b.dataset.dia)];
-  dibujarDiasEditor();
-  limpiarRevision();
-});
-
-document.getElementById("h-accion").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-valor]");
-  if (!b) return;
-  editor.accion = b.dataset.valor;
-  dibujarAccionEditor();
-  limpiarRevision();
-});
-
-for (const id of ["h-hora", "h-minuto", "h-color", "h-brillo", "h-nivel"]) {
-  document.getElementById(id).addEventListener("input", () => {
-    actualizarValores();
-    limpiarRevision();
-  });
-}
-
-document.getElementById("horario-cerrar").addEventListener("click", () => dialogoHorario.close());
-
-document.getElementById("form-horario").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const l = editor.luz;
-  const boton = document.getElementById("horario-revisar");
-  limpiarRevision();
-  boton.disabled = true;
-  document.getElementById("horario-resultado").innerHTML = '<p class="aviso">Leyendo la luz y simulando…</p>';
-  try {
-    const horario = horarioDelEditor();
-    const r = await api(`/api/luces/${l.id}/horarios/revisar`,
-                        { lugar: editor.lugar, huella: editor.huella, horario });
-    editor.revisado = { horario, huellaPlan: r.huella_plan, revision: r };
-    document.getElementById("horario-resultado").innerHTML = htmlRevision(r);
-  } catch (err) {
-    document.getElementById("horario-resultado").innerHTML = "";
-    document.getElementById("horario-error").textContent = err.message;
-    if (err.estado === 409) leerHorariosDe(l); // la tabla de atrás muestra lo nuevo
-  }
-  boton.disabled = false;
-});
-
 // ---------- escribir (etapa 3b): respaldo, sendTimers con una copia y verificación ----------
 
 function textoEscritura(r) {
@@ -1920,7 +1949,7 @@ function textoEscritura(r) {
 }
 
 // Después de escribir: lo que cambió (ya verificado) y cómo quedó el resto
-function htmlDespuesDeEscribir(r, revision, lugarPedido = editor.lugar) {
+function htmlDespuesDeEscribir(r, revision, lugarPedido) {
   if (r.estado === "ok") {
     return htmlCambios(revision, false, lugarPedido) + '<p class="otros-iguales">Los demás quedaron iguales (verificado).</p>';
   }
@@ -1945,46 +1974,6 @@ function alternarVerTodos(e) {
   ver.setAttribute("aria-expanded", String(mostrar));
   ver.textContent = mostrar ? "Ocultar" : "Ver todos";
 }
-document.getElementById("horario-resultado").addEventListener("click", alternarVerTodos);
-
-document.getElementById("horario-resultado").addEventListener("click", async (e) => {
-  const boton = e.target.closest('[data-accion="escribir-horario"]');
-  if (!boton || !editor.revisado) return;
-  const l = editor.luz;
-  const revisado = editor.revisado;
-  boton.disabled = true;
-  document.getElementById("horario-revisar").disabled = true;
-  boton.textContent = "Escribiendo…";
-  let r;
-  try {
-    r = await api(`/api/luces/${l.id}/horarios/escribir`, {
-      lugar: editor.lugar, huella: editor.huella, horario: revisado.horario, huella_plan: revisado.huellaPlan,
-    });
-  } catch (err) {
-    // No se escribió nada (cambió la luz, no se pudo respaldar, etc.)
-    limpiarRevision();
-    document.getElementById("horario-error").textContent = err.message;
-    document.getElementById("horario-revisar").disabled = false;
-    if (err.estado === 409) leerHorariosDe(l);
-    return;
-  }
-  const { ok, texto } = textoEscritura(r);
-  const d = horariosDeLuz[l.id];
-  if (r.lugares && d) {
-    // La tabla muestra lo que se leyó después de escribir
-    Object.assign(d, datosHorarios(r));
-    editor.huella = r.huella;
-  }
-  if (d) d.aviso = texto;
-  dibujarHorarios();
-  editor.revisado = null;
-  document.getElementById("horario-resultado").innerHTML =
-    `<p class="${ok ? "escritura-ok" : "bloqueo"}" role="status">${esc(texto)}</p>` +
-    htmlDespuesDeEscribir(r, revisado.revision);
-  document.getElementById("horario-revisar").disabled = false;
-  if (!r.lugares) leerHorariosDe(l);
-});
-
 // ---------- pausar y reactivar: un toque, con los resguardos en el servidor ----------
 
 const dialogoPausa = document.getElementById("dialogo-pausa");
@@ -2016,12 +2005,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.querySelector("dialog[open]")) cerrarOpcionesPausa();
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest('.opciones-pausa, [data-accion="pausar"]')) cerrarOpcionesPausa();
+  if (!e.target.closest('.opciones-pausa, [data-accion="pausar"], [data-accion="plan-apagar"], [data-accion="hn-apagar"]')) cerrarOpcionesPausa();
 });
 
 // Solo si algo frenó el cambio: qué pasó, en un diálogo
-function mostrarProblema(titulo, texto, bloqueos, alSeguir = null) {
+function mostrarProblema(titulo, texto, bloqueos, alSeguir = null, textoSeguir = "Seguir") {
   seguirPausa = alSeguir;
+  document.getElementById("pausa-seguir").textContent = textoSeguir;
   document.getElementById("pausa-titulo").textContent = titulo;
   document.getElementById("pausa-ayuda").textContent = texto;
   document.getElementById("pausa-resultado").innerHTML = htmlBloqueos(bloqueos || [], "Qué lo frena:");
@@ -2078,6 +2068,903 @@ async function hacerPausa(l, accion, datos) {
   if (r.estado !== "ok") mostrarProblema(titulo, textoEscritura(r).texto + (r.pausa_nota ? ` ${r.pausa_nota}` : ""));
   else if (r.pausa_nota) mostrarProblema(accion === "pausar" ? "Se apagó, pero…" : "Se reactivó, pero…", r.pausa_nota);
 }
+
+// ---------- planes de sueño y despertar: interruptor y ventana del plan ----------
+// Los resguardos (releer, comparar la huella, cambiar solo los bytes de ese plan,
+// respaldo, verificar) corren en el servidor, en silencio: solo se avisa si hay un problema.
+
+// ---------- horarios simples de las Tuya (nube) ----------
+function horarioNubeDe(l, n) {
+  const d = horariosDeLuz[l.id];
+  if (!d || d.estado !== "ok" || d.tipo !== "tuya") return {};
+  return { d, h: n === null ? null : d.horarios.find((x) => x.n === n) };
+}
+
+function aplicarHorariosNube(l, r) {
+  const d = horariosDeLuz[l.id];
+  if (!d || d.estado !== "ok") return;
+  d.horarios = r.horarios || [];
+  d.huellaHorarios = r.huella_horarios || "";
+  d.puedeCrear = Boolean(r.puede_crear);
+  d.horariosAviso = r.horarios_aviso || "";
+  dibujarHorarios();
+}
+
+async function volverHorarioNube(l, id) {
+  try {
+    aplicarHorariosNube(l, await api(`/api/luces/${l.id}/horarios-nube/volver`, { volver: id }));
+  } catch (err) {
+    mostrarProblema("No se pudo", err.message);
+    leerHorariosDe(l);
+  }
+}
+
+function mostrarProblemaHn(l, titulo, err) {
+  const volver = err.datos && err.datos.volver;
+  mostrarProblema(titulo, err.message, null, volver ? () => volverHorarioNube(l, volver) : null,
+                  (err.datos && err.datos.texto_volver) || "Volver a como estaba");
+  if (err.estado === 409 || err.estado === 502) leerHorariosDe(l); // se muestra cómo quedó
+}
+
+async function cambiarActivoHn(l, n, activo, solo) {
+  let { d, h } = horarioNubeDe(l, n);
+  if (!h || d.ocupado) return;
+  d.opciones = null;
+  d.ocupado = claveHn(n);
+  dibujarHorarios();
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/horarios-nube/activo`,
+                  { n, huella: d.huellaHorarios, activo, solo_esta_vez: solo });
+  } catch (err) {
+    horariosDeLuz[l.id].ocupado = null;
+    dibujarHorarios();
+    mostrarProblemaHn(l, activo ? "No se pudo prender" : "No se pudo apagar", err);
+    return;
+  }
+  horariosDeLuz[l.id].ocupado = null;
+  aplicarHorariosNube(l, r);
+  if (r.nota) mostrarProblema(activo ? "Se prendió, pero…" : "Se apagó, pero…", r.nota);
+}
+
+function preguntarSoloEstaVezHn(l, n) {
+  const { d, h } = horarioNubeDe(l, n);
+  if (!h || d.ocupado) return;
+  if (!h.dias) { // de una sola vez: no hay "próximo" que saltear
+    cambiarActivoHn(l, n, false, false);
+    return;
+  }
+  cerrarOpcionesPausa(false);
+  d.opciones = claveHn(n);
+  dibujarHorarios();
+  const si = document.querySelector(`[data-horarios="${l.id}"] .pregunta-plan [data-solo="1"]`);
+  if (si) si.focus();
+}
+
+// La ventana del horario: ver, editar, crear (n = null) y borrar
+const dialogoHn = document.getElementById("dialogo-hn");
+// La misma ventana sirve para las Tuya (tipo "tuya": horario de la nube, por número) y para
+// la Magic Home (tipo "magic": un lugar de la luz, con color, y quizás a reemplazar).
+const editorHn = { tipo: "tuya", luz: null, n: null, horario: null, huella: "", dias: [], prender: true, editable: true,
+                   lugar: null, nuevo: false, reemplazar: false, accion: "color", original: null, pendiente: null };
+
+const ACCIONES_HN = {
+  tuya: [["prender", "Prender"], ["apagar", "Apagar"]],
+  magic: [["color", "Prender con color"], ["como_estaba", "Prender como estaba"], ["apagar", "Apagar"]],
+};
+
+// Deja la ventana lista para un tipo: sus acciones y nada de lo propio del otro
+function modoHn(tipo) {
+  editorHn.tipo = tipo;
+  editorHn.pendiente = null;
+  document.getElementById("hn-accion").innerHTML = ACCIONES_HN[tipo].map(([valor, texto]) =>
+    `<button type="button" data-valor="${valor}" aria-pressed="false">${texto}</button>`).join("");
+  for (const id of ["hn-campos-color", "hn-ayuda-como-estaba", "hn-lugar", "hn-revision", "hn-confirmar"]) {
+    document.getElementById(id).hidden = true;
+  }
+  document.getElementById("hn-confirmar-cambios").innerHTML = "";
+  document.getElementById("hn-revision-cuerpo").innerHTML = "";
+  document.getElementById("hn-botones").hidden = false;
+}
+
+function dibujarDiasHn() {
+  document.getElementById("hn-dias").innerHTML = editorHn.dias.map((on, k) =>
+    `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
+             aria-label="${NOMBRES_DIAS[k]}" ${editorHn.editable ? "" : "disabled"}>${LETRAS_DIAS[k]}</button>`).join("");
+  const hora = horaHn();
+  document.getElementById("hn-cuando").textContent = editorHn.dias.some(Boolean) ? ""
+    : editorHn.tipo === "magic" ? "Elegí al menos un día."
+    : `Sin días: una sola vez${hora ? `, la próxima vez que sean las ${hora}` : ""}.`;
+}
+function dibujarAccionHn() {
+  for (const b of document.querySelectorAll("#hn-accion [data-valor]")) {
+    const elegido = editorHn.tipo === "magic" ? b.dataset.valor === editorHn.accion
+      : (b.dataset.valor === "prender") === editorHn.prender;
+    b.setAttribute("aria-pressed", String(elegido));
+    b.disabled = !editorHn.editable;
+  }
+  if (editorHn.tipo === "magic") {
+    document.getElementById("hn-campos-color").hidden = editorHn.accion !== "color";
+    document.getElementById("hn-ayuda-como-estaba").hidden = editorHn.accion !== "como_estaba";
+  }
+}
+// "HH:MM" de la ventana, o null si no es válida
+function horaHn() {
+  const th = document.getElementById("hn-hora").value, tm = document.getElementById("hn-minuto").value;
+  const h = Number(th), m = Number(tm);
+  if (th === "" || tm === "" || !Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return `${dosCifras(h)}:${dosCifras(m)}`;
+}
+
+function abrirHorarioNube(l, n) {
+  const { d, h } = horarioNubeDe(l, n);
+  if (!d || (n !== null && !h)) return;
+  cerrarOpcionesPausa();
+  modoHn("tuya");
+  const nuevo = n === null;
+  let hora;
+  if (nuevo) {
+    const ahora = new Date(Date.now() + 60 * 60 * 1000); // dentro de una hora, en punto
+    hora = `${dosCifras(ahora.getHours())}:00`;
+  } else {
+    hora = h.hora || "00:00";
+  }
+  Object.assign(editorHn, { luz: l, n, horario: h, huella: d.huellaHorarios,
+                            dias: nuevo ? Array(7).fill(true) : h.dias ? [...h.dias] : Array(7).fill(false),
+                            prender: nuevo ? true : h.prender !== false,
+                            editable: nuevo || h.editable });
+  document.getElementById("hn-titulo").textContent = nuevo ? `Nuevo horario · ${l.nombre}`
+    : `Horario de las ${h.hora || "—"} · ${l.nombre}`;
+  document.getElementById("hn-ayuda").textContent = editorHn.editable ? ""
+    : `Este horario se edita en SmartLife (${(h.motivo || "").toLowerCase()}). Desde acá se puede prender, apagar o borrar.`;
+  document.getElementById("hn-hora").value = hora.slice(0, 2);
+  document.getElementById("hn-minuto").value = hora.slice(3, 5);
+  for (const id of ["hn-hora", "hn-minuto"]) document.getElementById(id).disabled = !editorHn.editable;
+  let activo = "";
+  if (!nuevo) {
+    activo = typeof h.activo !== "boolean" ? "Activo: estado desconocido (se cambia en SmartLife)."
+      : `Activo: ${h.activo ? "sí" : "no"} <span class="tenue">(se cambia con el interruptor de la fila)</span>` +
+        (h.activo || !h.pausa ? "" : htmlEstadoHorarioNube(h));
+    if (h.fecha) activo = `Una sola vez: ${esc(h.fecha)}${h.vencido ? " (vencido: al guardar se programa para la próxima vez a esa hora)" : ""}. ` + activo;
+    if (h.activo === false) activo += ' <span class="tenue">Al guardar sigue apagado.</span>';
+  }
+  document.getElementById("hn-activo").innerHTML = activo;
+  document.getElementById("hn-error").textContent = "";
+  document.getElementById("hn-borrar").hidden = nuevo;
+  document.getElementById("hn-botones").hidden = false;
+  document.getElementById("hn-confirmar").hidden = true;
+  const guardar = document.getElementById("hn-guardar");
+  guardar.hidden = !editorHn.editable;
+  guardar.disabled = false;
+  guardar.textContent = nuevo ? "Crear" : "Guardar";
+  dibujarDiasHn();
+  dibujarAccionHn();
+  dialogoHn.showModal();
+}
+
+function problemaHn() {
+  if (!horaHn()) return "La hora no es válida (de 00:00 a 23:59).";
+  return "";
+}
+
+// Lo que cambió respecto de lo que se abrió (en uno nuevo, siempre hay algo para crear)
+function cambioHn() {
+  const h = editorHn.horario;
+  if (!h) return true;
+  if (horaHn() !== h.hora || editorHn.prender !== h.prender) return true;
+  if (!h.dias) return editorHn.dias.some(Boolean) || h.vencido; // de una vez: vencido se reprograma
+  return editorHn.dias.some((on, k) => on !== h.dias[k]);
+}
+
+document.getElementById("hn-dias").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dia]");
+  if (!b || !editorHn.editable) return;
+  const k = Number(b.dataset.dia);
+  editorHn.dias[k] = !editorHn.dias[k];
+  dibujarDiasHn();
+  document.getElementById("hn-error").textContent = "";
+});
+document.getElementById("hn-accion").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-valor]");
+  if (!b || !editorHn.editable) return;
+  if (editorHn.tipo === "magic") editorHn.accion = b.dataset.valor;
+  else editorHn.prender = b.dataset.valor === "prender";
+  dibujarAccionHn();
+});
+document.getElementById("form-hn").addEventListener("input", (e) => {
+  if (e.target.name === "hn-reemplazo") editorHn.lugar = Number(e.target.value);
+  document.getElementById("hn-brillo-valor").textContent = document.getElementById("hn-brillo").value + " %";
+  dibujarDiasHn();
+  document.getElementById("hn-error").textContent = "";
+});
+document.getElementById("hn-cerrar").addEventListener("click", () => dialogoHn.close());
+
+// Borrar: confirmación explícita en la misma ventana (no se puede deshacer)
+document.getElementById("hn-borrar").addEventListener("click", () => {
+  if (editorHn.tipo === "magic") {
+    pedirBorrarMagic();
+    return;
+  }
+  const h = editorHn.horario;
+  document.getElementById("hn-confirmar-texto").textContent =
+    `¿Borrar el horario de las ${h.hora || "—"}${h.texto_dias ? ` (${h.texto_dias.toLowerCase()})` : h.fecha ? ` (${h.fecha})` : ""}? No se puede deshacer.`;
+  document.getElementById("hn-botones").hidden = true;
+  document.getElementById("hn-confirmar").hidden = false;
+  document.getElementById("hn-no-borrar").focus();
+});
+document.getElementById("hn-no-borrar").addEventListener("click", () => {
+  editorHn.pendiente = null;
+  document.getElementById("hn-confirmar").hidden = true;
+  document.getElementById("hn-botones").hidden = false;
+});
+document.getElementById("hn-si-borrar").addEventListener("click", async () => {
+  const l = editorHn.luz, si = document.getElementById("hn-si-borrar");
+  if (editorHn.tipo === "magic") {
+    if (editorHn.pendiente) escribirMagic(editorHn.pendiente, si, "Borrando…");
+    return;
+  }
+  si.disabled = true;
+  si.textContent = "Borrando…";
+  try {
+    const r = await api(`/api/luces/${l.id}/horarios-nube/borrar`, { n: editorHn.n, huella: editorHn.huella });
+    dialogoHn.close();
+    aplicarHorariosNube(l, r);
+  } catch (err) {
+    dialogoHn.close();
+    mostrarProblemaHn(l, "No se pudo borrar", err);
+  } finally {
+    si.disabled = false;
+    si.textContent = "Sí, borrar";
+  }
+});
+
+// Guardar (o Crear) es la confirmación: los resguardos corren en el servidor
+document.getElementById("form-hn").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (editorHn.tipo === "magic") {
+    guardarMagic();
+    return;
+  }
+  const l = editorHn.luz;
+  const errorTexto = document.getElementById("hn-error");
+  if (!editorHn.editable) return;
+  const problema = problemaHn();
+  if (problema) {
+    errorTexto.textContent = problema;
+    return;
+  }
+  if (!cambioHn()) {
+    dialogoHn.close(); // sin cambios: no se escribe nada
+    return;
+  }
+  const guardar = document.getElementById("hn-guardar");
+  const texto = guardar.textContent;
+  guardar.disabled = true;
+  guardar.textContent = editorHn.n === null ? "Creando…" : "Guardando…";
+  try {
+    const r = await api(`/api/luces/${l.id}/horarios-nube/guardar`,
+                        { n: editorHn.n, huella: editorHn.huella, hora: horaHn(), dias: [...editorHn.dias],
+                          prender: editorHn.prender });
+    dialogoHn.close();
+    aplicarHorariosNube(l, r);
+    if (r.nota) mostrarProblema("Se guardó, pero…", r.nota);
+  } catch (err) {
+    guardar.textContent = texto;
+    if (err.estado === 409) {
+      errorTexto.textContent = err.message + " Cerrá y volvé a abrir el horario para ver cómo está ahora.";
+      leerHorariosDe(l);
+      return;
+    }
+    if (err.estado === 502 && err.datos && err.datos.volver) {
+      dialogoHn.close();
+      mostrarProblemaHn(l, "No se pudo verificar el cambio", err);
+      return;
+    }
+    errorTexto.textContent = err.message;
+    guardar.disabled = false;
+  }
+});
+
+// ---------- la Magic Home en la misma ventana ----------
+// Guardar es la confirmación. Los resguardos corren igual que antes, en silencio: el
+// servidor relee y compara la huella, simula con flux_led y compara byte a byte los demás
+// ("revisar"); recién si no hay bloqueos se escribe con la huella_plan de esa simulación
+// (respaldo, copia de la lista y verificación). Solo se pregunta si la escritura corre o
+// borra algo, o pisa un horario (sin lugar libre).
+
+function abrirHorarioMagic(l, lugar) {
+  const d = horariosDeLuz[l.id];
+  if (!d || d.estado !== "ok") return;
+  const nuevo = lugar === null;
+  const actual = nuevo ? null : d.lugares[lugar - 1];
+  if (!nuevo && (!actual || actual.estado === "vacio")) return;
+  cerrarOpcionesPausa();
+  modoHn("magic");
+  const libres = d.lugares.filter((h) => h.estado === "vacio");
+  const reemplazar = nuevo && !libres.length;
+  // Un lugar desactivado con datos arranca con esos datos (si se entienden)
+  const h = actual && actual.estado === "desactivado" && actual.detalle && actual.detalle.estado === "activo"
+    ? actual.detalle : actual;
+  let hora = h && h.hora;
+  if (!hora) {
+    const ahora = new Date(Date.now() + 60 * 60 * 1000); // dentro de una hora, en punto
+    hora = `${dosCifras(ahora.getHours())}:00`;
+  }
+  let accion = "color";
+  if (h && h.estado === "activo" && h.accion === "Apagar") accion = "apagar";
+  else if (h && h.estado === "activo" && h.accion === "Prender (como estaba)") accion = "como_estaba";
+  Object.assign(editorHn, { luz: l, n: null, horario: actual, huella: d.huella, nuevo, reemplazar, accion,
+                            lugar: nuevo ? (libres.length ? libres[0].lugar : null) : lugar, editable: true,
+                            dias: h && h.dias ? [...h.dias] : Array(7).fill(nuevo), original: null });
+  const color = (h && h.color) || [255, 140, 40];
+  const mayor = Math.max(...color) || 255;
+  document.getElementById("hn-color").value = aHex(color.map((c) => Math.round(c * 255 / mayor)));
+  document.getElementById("hn-brillo").value = h && h.color ? Math.max(1, Math.round(mayor * 100 / 255)) : 100;
+  document.getElementById("hn-brillo-valor").textContent = document.getElementById("hn-brillo").value + " %";
+  document.getElementById("hn-hora").value = hora.slice(0, 2);
+  document.getElementById("hn-minuto").value = hora.slice(3, 5);
+  for (const id of ["hn-hora", "hn-minuto"]) document.getElementById(id).disabled = false;
+  document.getElementById("hn-titulo").textContent = nuevo ? `Nuevo horario · ${l.nombre}`
+    : `Horario de las ${actual.hora || "—"} · ${l.nombre}`;
+  let ayuda = "";
+  if (actual && actual.estado === "desactivado") ayuda = "Lo desactivó la app original: al guardar queda activo con lo que elijas.";
+  else if (actual && actual.estado === "no-interpretado") ayuda = `No se pudo interpretar (${actual.motivo}): al guardar se reemplaza por lo que elijas.`;
+  document.getElementById("hn-ayuda").textContent = ayuda;
+  document.getElementById("hn-activo").innerHTML = nuevo
+    ? (reemplazar ? "" : `<span class="tenue">Va en el lugar ${editorHn.lugar} de la luz, que está libre.</span>`)
+    : `<span class="tenue">Lugar ${lugar} de la luz. Prender o apagar: con el interruptor de la fila.</span>`;
+  if (reemplazar) {
+    document.getElementById("hn-lugares").innerHTML = d.lugares.map((x) =>
+      `<label class="opcion-reemplazo"><input type="radio" name="hn-reemplazo" value="${x.lugar}">
+         <span>${htmlResumen(x)}</span></label>`).join("");
+    document.getElementById("hn-lugar").hidden = false;
+  }
+  document.getElementById("hn-error").textContent = "";
+  document.getElementById("hn-borrar").hidden = nuevo;
+  const guardar = document.getElementById("hn-guardar");
+  guardar.hidden = false;
+  guardar.disabled = false;
+  guardar.textContent = nuevo ? "Crear" : "Guardar";
+  dibujarDiasHn();
+  dibujarAccionHn();
+  // Para no escribir si no se cambió nada (solo si se entendía lo que había)
+  if (h && h.estado === "activo" && actual.estado === "activo" && !actual.pausa_id) {
+    editorHn.original = JSON.stringify(horarioMagic());
+  }
+  dialogoHn.showModal();
+}
+
+function horarioMagic() {
+  const [hora, minuto] = (horaHn() || "00:00").split(":").map(Number);
+  const datos = { hora, minuto, dias: [...editorHn.dias], accion: editorHn.accion };
+  if (editorHn.accion === "color") {
+    datos.color = deHex(document.getElementById("hn-color").value);
+    datos.brillo = Number(document.getElementById("hn-brillo").value);
+  }
+  return datos;
+}
+
+// ¿La escritura cambia algo además del lugar pedido? (corre lugares, borra vencidos o
+// el horario nuevo cae en otro lugar)
+function cambiaOtrosMagic(r, lugar) {
+  if (r.borrados.length) return true;
+  return r.filas.some((f) => f.lugar === lugar ? !/^(Nuevo|Sin cambios|Queda vacío)$/.test(f.nota)
+                                                : queCambia(f, lugar).visible);
+}
+
+function htmlBloqueosMagic(r) {
+  return `<div class="bloqueo" role="alert"><strong>No se escribió nada.</strong>` +
+    r.bloqueos.map((b) => `<p>${b.lugar ? `Lugar ${b.lugar}` : "La luz"}` +
+      `${b.horario ? ` (${esc(resumenHorario(b.horario))})` : ""}: ${esc(b.motivo)}.</p>`).join("") + "</div>";
+}
+
+// Muestra algo en la ventana en lugar de los botones: una confirmación (con "Confirmar")
+// o un problema (solo "Cerrar" o "Volver")
+function mostrarEnVentanaMagic(html, confirmar, textoCancelar = "Cancelar") {
+  document.getElementById("hn-revision-cuerpo").innerHTML = html;
+  const si = document.getElementById("hn-confirmar-cambio");
+  si.hidden = !confirmar;
+  si.disabled = false;
+  if (confirmar) si.textContent = confirmar;
+  document.getElementById("hn-cancelar-cambio").textContent = textoCancelar;
+  document.getElementById("hn-botones").hidden = true;
+  document.getElementById("hn-confirmar").hidden = true;
+  document.getElementById("hn-revision").hidden = false;
+  (confirmar ? si : document.getElementById("hn-cancelar-cambio")).focus();
+}
+
+function volverAEditarMagic() {
+  editorHn.pendiente = null;
+  document.getElementById("hn-revision").hidden = true;
+  document.getElementById("hn-confirmar").hidden = true;
+  document.getElementById("hn-botones").hidden = false;
+  const guardar = document.getElementById("hn-guardar");
+  guardar.disabled = false;
+  guardar.textContent = editorHn.nuevo ? "Crear" : "Guardar";
+  document.getElementById("hn-borrar").disabled = false;
+}
+
+function falloMagic(err) {
+  const l = editorHn.luz;
+  volverAEditarMagic();
+  document.getElementById("hn-error").textContent = err.message +
+    (err.estado === 409 ? " Cerrá y volvé a abrir el horario para ver cómo está ahora." : "");
+  if (err.estado === 409) leerHorariosDe(l); // la tabla de atrás muestra lo nuevo
+}
+
+async function guardarMagic() {
+  const l = editorHn.luz;
+  const errorTexto = document.getElementById("hn-error");
+  const problema = !horaHn() ? "La hora no es válida (de 00:00 a 23:59)."
+    : !editorHn.dias.some(Boolean) ? "Elegí al menos un día."
+    : editorHn.lugar === null ? "Elegí qué horario reemplazar." : "";
+  if (problema) {
+    errorTexto.textContent = problema;
+    return;
+  }
+  const horario = horarioMagic();
+  if (editorHn.original && JSON.stringify(horario) === editorHn.original) {
+    dialogoHn.close(); // sin cambios: no se escribe nada
+    return;
+  }
+  errorTexto.textContent = "";
+  const guardar = document.getElementById("hn-guardar");
+  guardar.disabled = true;
+  guardar.textContent = editorHn.nuevo ? "Creando…" : "Guardando…";
+  const lugar = editorHn.lugar;
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/horarios/revisar`, { lugar, huella: editorHn.huella, horario });
+  } catch (err) {
+    falloMagic(err);
+    return;
+  }
+  const pendiente = { tipo: "guardar", lugar, horario, huellaPlan: r.huella_plan, revision: r };
+  if (r.bloqueos.length || !r.huella_plan) {
+    mostrarEnVentanaMagic(htmlBloqueosMagic(r) + (r.filas.length ? htmlCambios(r, false, lugar) : ""), null, "Volver");
+    return;
+  }
+  const otros = cambiaOtrosMagic(r, lugar);
+  if (!editorHn.reemplazar && !otros) {
+    escribirMagic(pendiente, guardar, guardar.textContent);
+    return;
+  }
+  // Algo más que lo pedido: "Antes → Después" corto y confirmación
+  editorHn.pendiente = pendiente;
+  const partes = [];
+  if (editorHn.reemplazar) {
+    partes.push(`<p class="cambio-pedido">Se pisa el lugar ${lugar}: ${htmlResumen(r.reemplazado)}
+      <span aria-label="pasa a">→</span> <strong>${htmlResumen(r.nuevo)}</strong></p>`);
+  }
+  if (otros) {
+    partes.push('<p class="ayuda-dialogo">Al escribir, la luz también corre o borra otros horarios:</p>' +
+                htmlCambios(r, false, lugar));
+  }
+  mostrarEnVentanaMagic(partes.join(""), editorHn.reemplazar ? `Reemplazar el de las ${r.reemplazado.hora || "—"}` : "Confirmar");
+}
+
+async function pedirBorrarMagic() {
+  const l = editorHn.luz, h = editorHn.horario;
+  const boton = document.getElementById("hn-borrar");
+  document.getElementById("hn-error").textContent = "";
+  boton.disabled = true;
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/horarios/borrar/revisar`, { lugar: editorHn.lugar, huella: editorHn.huella });
+  } catch (err) {
+    falloMagic(err);
+    return;
+  }
+  boton.disabled = false;
+  if (r.bloqueos.length || !r.huella_plan) {
+    mostrarEnVentanaMagic(htmlBloqueosMagic(r) + (r.filas.length ? htmlCambios(r, false, editorHn.lugar) : ""), null, "Volver");
+    return;
+  }
+  editorHn.pendiente = { tipo: "borrar", lugar: editorHn.lugar, huellaPlan: r.huella_plan, revision: r };
+  document.getElementById("hn-confirmar-texto").textContent =
+    `¿Borrar el horario de las ${h.hora || "—"}? Se puede recuperar desde el respaldo, pero no desde acá.`;
+  document.getElementById("hn-confirmar-cambios").innerHTML = cambiaOtrosMagic(r, editorHn.lugar)
+    ? '<p class="ayuda-dialogo">Al borrarlo, la luz también corre o borra otros horarios:</p>' + htmlCambios(r, false, editorHn.lugar)
+    : "";
+  document.getElementById("hn-botones").hidden = true;
+  document.getElementById("hn-confirmar").hidden = false;
+  document.getElementById("hn-no-borrar").focus();
+}
+
+// Escribe lo revisado (respaldo, copia de la lista y verificación en el servidor). Si
+// quedó como se esperaba, cierra la ventana; si no, lo dice ahí mismo.
+async function escribirMagic(p, boton, textoTrabajando) {
+  const l = editorHn.luz;
+  const textoBoton = boton.textContent;
+  boton.disabled = true;
+  boton.textContent = textoTrabajando;
+  const ruta = p.tipo === "borrar" ? "borrar" : "escribir";
+  const datos = { lugar: p.lugar, huella: editorHn.huella, huella_plan: p.huellaPlan };
+  if (p.tipo !== "borrar") datos.horario = p.horario;
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/horarios/${ruta}`, datos);
+  } catch (err) {
+    boton.textContent = textoBoton;
+    boton.disabled = false;
+    falloMagic(err); // no se escribió nada
+    return;
+  } finally {
+    editorHn.pendiente = null;
+  }
+  boton.textContent = textoBoton;
+  boton.disabled = false;
+  const { ok, texto } = textoEscritura(r);
+  const d = horariosDeLuz[l.id];
+  if (r.lugares && d && d.estado === "ok") {
+    Object.assign(d, datosHorarios(r)); // lo que se leyó después de escribir
+    editorHn.huella = r.huella;
+  }
+  if (d) d.aviso = ok ? "" : texto;
+  dibujarHorarios();
+  if (ok) {
+    dialogoHn.close();
+    leerHorariosDe(l); // para que los interruptores queden con los datos de pausa
+    return;
+  }
+  mostrarEnVentanaMagic(`<p class="bloqueo" role="status">${esc(texto)}</p>` +
+                        htmlDespuesDeEscribir(r, p.revision, p.lugar), null, "Cerrar");
+  editorHn.pendiente = { tipo: "cerrar" };
+  if (!r.lugares) leerHorariosDe(l);
+}
+
+document.getElementById("hn-confirmar-cambio").addEventListener("click", (e) => {
+  const p = editorHn.pendiente;
+  if (p && p.tipo === "guardar") escribirMagic(p, e.currentTarget, editorHn.nuevo ? "Creando…" : "Guardando…");
+});
+document.getElementById("hn-cancelar-cambio").addEventListener("click", () => {
+  if (editorHn.pendiente && editorHn.pendiente.tipo === "cerrar") {
+    dialogoHn.close();
+    return;
+  }
+  volverAEditarMagic();
+});
+
+function planDe(l, dato, n) {
+  const d = horariosDeLuz[l.id];
+  const bloque = d && d.estado === "ok" && d.planes ? d.planes[dato] : null;
+  return bloque && !bloque.error ? { d, bloque, p: bloque.planes.find((x) => x.n === n) } : {};
+}
+
+function aplicarPlanes(l, r) {
+  const d = horariosDeLuz[l.id];
+  if (!d || d.estado !== "ok") return;
+  d.planes = r.planes;
+  d.planesAviso = r.planes_aviso || "";
+  d.tonoEditable = Boolean(r.tono_editable);
+  dibujarHorarios();
+}
+
+async function volverPlan(l, id) {
+  try {
+    aplicarPlanes(l, await api(`/api/luces/${l.id}/planes/volver`, { volver: id }));
+  } catch (err) {
+    mostrarProblema("No se pudo volver a como estaba", err.message);
+    leerHorariosDe(l);
+  }
+}
+
+function mostrarProblemaPlan(l, titulo, err) {
+  const volver = err.datos && err.datos.volver;
+  mostrarProblema(titulo, err.message, null, volver ? () => volverPlan(l, volver) : null,
+                  "Volver a como estaba");
+  if (err.estado === 409 || volver) leerHorariosDe(l); // se muestra cómo quedó
+}
+
+async function cambiarActivoPlan(l, dato, n, activo, solo) {
+  let { d, bloque, p } = planDe(l, dato, n);
+  if (!p || d.ocupado) return;
+  d.opciones = null;
+  d.ocupado = clavePlan(dato, n);
+  dibujarHorarios();
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/planes/activo`,
+                  { dato, n, huella: bloque.huella, activo, solo_esta_vez: solo });
+  } catch (err) {
+    d = horariosDeLuz[l.id];
+    d.ocupado = null;
+    dibujarHorarios();
+    mostrarProblemaPlan(l, activo ? "No se pudo prender" : "No se pudo apagar", err);
+    return;
+  }
+  horariosDeLuz[l.id].ocupado = null;
+  aplicarPlanes(l, r);
+  if (r.nota) mostrarProblema(activo ? "Se prendió, pero…" : "Se apagó, pero…", r.nota);
+}
+
+function preguntarSoloEstaVez(l, dato, n) {
+  const { d, p } = planDe(l, dato, n);
+  if (!p || d.ocupado) return;
+  if (!p.dias) { // de una sola vez: no hay "próximo" que saltear
+    cambiarActivoPlan(l, dato, n, false, false);
+    return;
+  }
+  cerrarOpcionesPausa(false);
+  d.opciones = clavePlan(dato, n);
+  dibujarHorarios();
+  const si = document.querySelector(`[data-horarios="${l.id}"] .pregunta-plan [data-solo="1"]`);
+  if (si) si.focus();
+}
+
+function luzDeElemento(el) {
+  const id = Number(el.closest("[data-horarios]").dataset.horarios);
+  return luces.find((x) => x.id === id);
+}
+
+document.getElementById("horarios").addEventListener("click", (e) => {
+  if (e.target.closest("[data-accion=\"mh-nuevo\"]")) {
+    const l = luzDeElemento(e.target);
+    if (l) abrirHorarioMagic(l, null);
+    return;
+  }
+  const filaMh = e.target.closest("tr[data-horario-magic]");
+  if (filaMh) {
+    // Los botones de la fila (interruptor, "¿Solo esta vez?") los atiende su propio código
+    if (e.target.closest("[data-accion], .interruptor-fila, .opciones-pausa, .estado-pausa")) return;
+    const l = luzDeElemento(filaMh);
+    if (l) abrirHorarioMagic(l, Number(filaMh.dataset.lugar));
+    return;
+  }
+  if (e.target.closest("[data-accion=\"hn-nuevo\"]")) {
+    const l = luzDeElemento(e.target);
+    if (l) abrirHorarioNube(l, null);
+    return;
+  }
+  const filaHn = e.target.closest("tr[data-horario-nube]");
+  if (filaHn) {
+    const l = luzDeElemento(filaHn);
+    if (!l) return;
+    const n = Number(filaHn.dataset.n);
+    const boton = e.target.closest("[data-accion]");
+    if (boton) {
+      if (boton.disabled) return;
+      if (boton.dataset.accion === "hn-apagar") preguntarSoloEstaVezHn(l, n);
+      else if (boton.dataset.accion === "hn-prender") cambiarActivoHn(l, n, true, false);
+      else if (boton.dataset.accion === "hn-apagar-como") cambiarActivoHn(l, n, false, boton.dataset.solo === "1");
+      else if (boton.dataset.accion === "hn-cancelar") cerrarOpcionesPausa();
+      return;
+    }
+    if (e.target.closest(".interruptor-fila, .opciones-pausa, .estado-pausa")) return;
+    abrirHorarioNube(l, n);
+    return;
+  }
+  const fila = e.target.closest("tr[data-plan]");
+  if (!fila) return;
+  const l = luzDeElemento(fila);
+  if (!l) return;
+  const dato = fila.dataset.dato, n = Number(fila.dataset.n);
+  const boton = e.target.closest("[data-accion]");
+  if (boton) {
+    if (boton.disabled) return;
+    if (boton.dataset.accion === "plan-apagar") preguntarSoloEstaVez(l, dato, n);
+    else if (boton.dataset.accion === "plan-prender") cambiarActivoPlan(l, dato, n, true, false);
+    else if (boton.dataset.accion === "plan-apagar-como") cambiarActivoPlan(l, dato, n, false, boton.dataset.solo === "1");
+    else if (boton.dataset.accion === "plan-cancelar") cerrarOpcionesPausa();
+    return;
+  }
+  // Un toque cerca del interruptor no abre la ventana
+  if (e.target.closest(".interruptor-fila, .opciones-pausa, .estado-pausa")) return;
+  abrirPlan(l, dato, n);
+});
+
+document.getElementById("horarios").addEventListener("keydown", (e) => {
+  const filaMh = e.target.matches && e.target.matches("tr[data-horario-magic]") ? e.target : null;
+  if (filaMh && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    const l = luzDeElemento(filaMh);
+    if (l) abrirHorarioMagic(l, Number(filaMh.dataset.lugar));
+    return;
+  }
+  const filaHn = e.target.matches && e.target.matches("tr[data-horario-nube]") ? e.target : null;
+  if (filaHn && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    const l = luzDeElemento(filaHn);
+    if (l) abrirHorarioNube(l, Number(filaHn.dataset.n));
+    return;
+  }
+  const fila = e.target.matches && e.target.matches("tr[data-plan]") ? e.target : null;
+  if (!fila || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  const l = luzDeElemento(fila);
+  if (l) abrirPlan(l, fila.dataset.dato, Number(fila.dataset.n));
+});
+
+const dialogoPlan = document.getElementById("dialogo-plan");
+const editorPlan = { luz: null, dato: "", n: 0, plan: null, huella: "", dias: [], editable: false };
+const dosCifras = (x) => String(x).padStart(2, "0");
+const aHoraMin = (m) => `${dosCifras(Math.floor((((m % 1440) + 1440) % 1440) / 60))}:${dosCifras((((m % 1440) + 1440) % 1440) % 60)}`;
+const minutosDe = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+function dibujarDiasPlan() {
+  document.getElementById("p-dias").innerHTML = editorPlan.dias.map((on, k) =>
+    `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
+             aria-label="${NOMBRES_DIAS[k]}" ${editorPlan.editable ? "" : "disabled"}>${LETRAS_DIAS[k]}</button>`).join("");
+}
+
+function abrirPlan(l, dato, n) {
+  const { d, bloque, p } = planDe(l, dato, n);
+  if (!p) return;
+  cerrarOpcionesPausa();
+  const desp = dato === "despertar";
+  // Una sola vez, estado desconocido o valores raros: todo se edita en SmartLife.
+  // Modo blanco: horario, días y transición sí; el color no.
+  const motivo = p.solo_smartlife;
+  Object.assign(editorPlan, { luz: l, dato, n, plan: p, huella: bloque.huella, // lo que se ve ahora
+                              dias: p.dias ? [...p.dias] : Array(7).fill(false),
+                              editable: !motivo || motivo === "modo blanco" });
+  const titulo = `${desp ? "Despertar" : "Sueño"} · ${p.inicio} ~ ${p.fin}`;
+  document.getElementById("plan-titulo").textContent = `${titulo} · ${l.nombre}`;
+  document.getElementById("plan-ayuda").textContent = editorPlan.editable ? ""
+    : `Este plan se edita en SmartLife (${motivo}).`;
+  document.getElementById("p-hora").value = p.inicio.slice(0, 2);
+  document.getElementById("p-minuto").value = p.inicio.slice(3, 5);
+  // Los límites abarcan el valor actual: un control nunca recorta (ni cambia) lo que no se tocó
+  document.getElementById("p-transicion").max = Math.max(120, p.transicion);
+  document.getElementById("p-duracion").max = Math.max(120, p.duracion || 0);
+  document.getElementById("p-transicion").value = p.transicion;
+  document.getElementById("p-trans-etiqueta").textContent = desp ? "Sube en" : "Se apaga en";
+  document.getElementById("p-fila-duracion").hidden = !desp;
+  document.getElementById("p-duracion").value = p.duracion || 0;
+  const conColor = Boolean(p.color);
+  document.getElementById("p-color").hidden = !conColor;
+  document.getElementById("p-color-smartlife").hidden = conColor;
+  document.getElementById("p-color-smartlife").textContent =
+    `Color: editar en SmartLife${motivo ? ` (${motivo})` : ""}.`;
+  if (conColor) {
+    document.getElementById("p-tono").value = p.color.tono;
+    document.getElementById("p-saturacion").value = p.color.saturacion;
+    document.getElementById("p-valor").min = Math.min(1, p.color.valor);
+    document.getElementById("p-valor").value = p.color.valor;
+  }
+  const tonoEditable = Boolean(d.tonoEditable) && editorPlan.editable;
+  document.getElementById("p-tono").disabled = !tonoEditable;
+  document.getElementById("p-tono-ayuda").hidden = tonoEditable;
+  for (const id of ["p-hora", "p-minuto", "p-transicion", "p-duracion", "p-saturacion", "p-valor"]) {
+    document.getElementById(id).disabled = !editorPlan.editable;
+  }
+  document.getElementById("p-activo").innerHTML = typeof p.activo !== "boolean"
+    ? "Activo: estado desconocido (se cambia en SmartLife)."
+    : `Activo: ${p.activo ? "sí" : "no"} <span class="tenue">(se cambia con el interruptor de la fila)</span>` +
+      (p.activo ? "" : htmlEstadoPlan(p));
+  document.getElementById("plan-error").textContent = "";
+  const guardar = document.getElementById("plan-guardar");
+  guardar.hidden = !editorPlan.editable;
+  guardar.disabled = false;
+  guardar.textContent = "Guardar";
+  dibujarDiasPlan();
+  actualizarPlan();
+  dialogoPlan.showModal();
+}
+
+// Inicio, transición y duración de la ventana → minutos (null si la hora no es válida)
+function tiemposPlan() {
+  const h = Number(document.getElementById("p-hora").value);
+  const m = Number(document.getElementById("p-minuto").value);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59 ||
+      document.getElementById("p-hora").value === "" || document.getElementById("p-minuto").value === "") return null;
+  const inicio = h * 60 + m;
+  const trans = Number(document.getElementById("p-transicion").value);
+  const dur = editorPlan.dato === "despertar" ? Number(document.getElementById("p-duracion").value) : 0;
+  return { inicio, trans, dur, pico: inicio + trans, fin: inicio + trans + dur };
+}
+
+function actualizarPlan() {
+  const desp = editorPlan.dato === "despertar";
+  const trans = Number(document.getElementById("p-transicion").value);
+  const dur = Number(document.getElementById("p-duracion").value);
+  document.getElementById("p-transicion-valor").textContent = textoMinutos(trans);
+  document.getElementById("p-duracion-valor").textContent = dur ? textoMinutos(dur) : "No se apaga sola";
+  const t = tiemposPlan();
+  let texto = "";
+  if (t) {
+    texto = desp
+      ? `Llega al máximo a las ${aHoraMin(t.pico)} · ${dur ? `se apaga a las ${aHoraMin(t.fin)}` : "no se apaga sola"}`
+      : `Termina apagada a las ${aHoraMin(t.fin)}`;
+    if (t.fin >= 1440) texto += " (del día siguiente: no se puede guardar así)";
+  }
+  document.getElementById("p-fin").textContent = texto;
+  if (editorPlan.plan && editorPlan.plan.color) {
+    const tono = Number(document.getElementById("p-tono").value);
+    const sat = Number(document.getElementById("p-saturacion").value);
+    const valor = Number(document.getElementById("p-valor").value);
+    document.getElementById("p-tono-valor").textContent = tono + "°";
+    document.getElementById("p-saturacion-valor").textContent = sat + " %";
+    document.getElementById("p-valor-valor").textContent = valor + " %";
+    // La muestra va a brillo pleno (si no, un brillo bajo se ve negro)
+    document.getElementById("p-muestra").style.background = `rgb(${hsvARgb(tono, sat, 100).join(",")})`;
+  }
+}
+
+// Solo lo que cambió respecto de lo que se abrió
+function cambiosPlan() {
+  const p = editorPlan.plan, c = {}, t = tiemposPlan();
+  const inicio = t ? aHoraMin(t.inicio) : null;
+  if (inicio !== p.inicio) c.inicio = inicio;
+  if (p.dias && editorPlan.dias.some((on, k) => on !== p.dias[k])) c.dias = [...editorPlan.dias];
+  if (t && t.trans !== p.transicion) c.transicion = t.trans;
+  if (editorPlan.dato === "despertar" && t && t.dur !== p.duracion) c.duracion = t.dur;
+  if (p.color) {
+    const sat = Number(document.getElementById("p-saturacion").value);
+    const valor = Number(document.getElementById("p-valor").value);
+    const tono = Number(document.getElementById("p-tono").value);
+    if (sat !== p.color.saturacion) c.saturacion = sat;
+    if (valor !== p.color.valor) c.valor = valor;
+    if (!document.getElementById("p-tono").disabled && tono !== p.color.tono) c.tono = tono;
+  }
+  return c;
+}
+
+// Lo mismo que controla el servidor, para avisar antes de mandar
+function problemaPlan() {
+  const t = tiemposPlan();
+  if (!t) return "La hora de inicio no es válida (de 00:00 a 23:59).";
+  if (!editorPlan.dias.some(Boolean)) return "Elegí al menos un día.";
+  if (t.fin >= 1440) return `El plan tiene que terminar dentro del día: así terminaría a las ${aHoraMin(t.fin)} del día siguiente.`;
+  return "";
+}
+
+document.getElementById("p-dias").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dia]");
+  if (!b || !editorPlan.editable) return;
+  const k = Number(b.dataset.dia);
+  editorPlan.dias[k] = !editorPlan.dias[k];
+  dibujarDiasPlan();
+  document.getElementById("plan-error").textContent = "";
+});
+document.getElementById("form-plan").addEventListener("input", () => {
+  actualizarPlan();
+  document.getElementById("plan-error").textContent = "";
+});
+document.getElementById("plan-cerrar").addEventListener("click", () => dialogoPlan.close());
+
+// Guardar es la confirmación: los resguardos corren en el servidor
+document.getElementById("form-plan").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const l = editorPlan.luz, cambios = cambiosPlan();
+  const errorTexto = document.getElementById("plan-error");
+  if (!Object.keys(cambios).length) {
+    dialogoPlan.close(); // sin cambios: no se escribe nada
+    return;
+  }
+  const problema = problemaPlan();
+  if (problema) {
+    errorTexto.textContent = problema;
+    return;
+  }
+  const guardar = document.getElementById("plan-guardar");
+  guardar.disabled = true;
+  guardar.textContent = "Guardando…";
+  let r;
+  try {
+    r = await api(`/api/luces/${l.id}/planes/guardar`,
+                  { dato: editorPlan.dato, n: editorPlan.n, huella: editorPlan.huella, cambios });
+  } catch (err) {
+    guardar.textContent = "Guardar";
+    if (err.estado === 409) {
+      // Cambió desde que se abrió la ventana: no se escribió nada
+      errorTexto.textContent = err.message + " Cerrá y volvé a abrir el plan para ver cómo está ahora.";
+      leerHorariosDe(l);
+      return;
+    }
+    if (err.datos && err.datos.volver) {
+      dialogoPlan.close();
+      mostrarProblemaPlan(l, "No se pudo verificar el cambio", err);
+      return;
+    }
+    errorTexto.textContent = err.message;
+    guardar.disabled = false;
+    return;
+  }
+  dialogoPlan.close();
+  aplicarPlanes(l, r);
+  if (r.nota) mostrarProblema("Se guardó, pero…", r.nota);
+});
 
 // Bloqueos que frenan una escritura (los usa el diálogo de pausa)
 function htmlBloqueos(bloqueos, titulo) {
@@ -2284,9 +3171,9 @@ async function iniciar() {
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
-  // La sección Horarios aparece si alguna luz tiene; no se lee hasta desplegarla
-  document.getElementById("seccion-horarios").hidden = !luces.some((l) => l.tieneHorarios);
-  if (luces.some((l) => l.tieneHorarios)) avisarPausadosVencidos();
+  // La sección Horarios está siempre; cada luz se lee recién al desplegar su bloque
+  dibujarHorarios();
+  if (luces.some((l) => l.tieneHorarios)) avisarPausadosVencidos(); // solo lee el archivo de pausados
   cargarMoods();
   cargarGrupos();
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras

@@ -45,11 +45,15 @@ class LuzDemo:
 
     def __init__(self, nombre, blanco=False, responde=True, encendida=True,
                  modo="colour", color=(255, 120, 40), brillo=80, temperatura=30,
-                 horarios=None, nube=None):
+                 horarios=None, nube=None, planes=None):
         self.nombre = nombre
-        # Horarios de la nube de Tuya (simulados, solo lectura): una lista como la que
-        # devuelve la nube, o "permisos" para simular un error de permisos
-        self._nube = nube
+        # Planes de sueño y despertar simulados: {código: valor Base64}, como el estado de la nube
+        self._planes = dict(planes) if planes is not None else None
+        self.planes_nube = planes is not None
+        # Horarios de la nube de Tuya (simulados): una lista como la que devuelve la nube
+        # (copia propia: se puede escribir), o "permisos" para simular un error de permisos
+        self._nube = [dict(h) for h in nube] if isinstance(nube, list) else nube
+        self._nube_ids = 0
         self.horarios_nube = nube is not None
         if self.horarios_nube:
             self.pausa_en_luz = True
@@ -134,6 +138,57 @@ class LuzDemo:
                             "(código 1106: permission deny). [demo]", "permisos")
         return [dict(h) for h in self._nube]
 
+    # Como luces_lib.LuzTuya.*_horario_nube: escriben en la lista simulada. Igual que la
+    # nube real (prueba del 10/12/2026): crear lo deja activo y editar lo reactiva.
+    def _horario(self, timer_id):
+        from horarios_tuya import ErrorNube
+        h = next((h for h in self._nube if h.get("timer_id") == timer_id), None)
+        if h is None:
+            raise ErrorNube("La nube de Tuya respondió con un error (código 1106: timer not exist). [demo]", "otro")
+        return h
+
+    @staticmethod
+    def _nombre_raro(cuerpo):
+        # La demo simula el error de la prueba real con nombres con símbolos
+        from horarios_tuya import ErrorNube
+        if any(c in str(cuerpo.get("alias_name", "")) for c in "()[]{}<>"):
+            raise ErrorNube("La nube de Tuya respondió con un error (código 40004001: alias_name param is illegal). "
+                            "[demo]", "otro")
+
+    def crear_horario_nube(self, cuerpo):
+        time.sleep(random.uniform(0.2, 0.5))
+        self._nombre_raro(cuerpo)
+        self._nube_ids += 1
+        nuevo = dict(cuerpo, timer_id=f"demo-nuevo-{self._nube_ids}", enable=True)
+        self._nube.append(nuevo)
+        return {"timer_id": nuevo["timer_id"]}
+
+    def editar_horario_nube(self, cuerpo):
+        time.sleep(random.uniform(0.2, 0.5))
+        self._nombre_raro(cuerpo)
+        h = self._horario(cuerpo.get("timer_id"))
+        h.update({k: v for k, v in cuerpo.items() if k != "timer_id"}, enable=True)
+
+    def estado_horario_nube(self, timer_id, activo):
+        time.sleep(random.uniform(0.2, 0.5))
+        self._horario(timer_id)["enable"] = bool(activo)
+
+    def borrar_horario_nube(self, timer_id):
+        time.sleep(random.uniform(0.2, 0.5))
+        h = self._horario(timer_id)
+        self._nube.remove(h)
+
+    def leer_estado_nube(self):
+        # Como luces_lib.LuzTuya.leer_estado_nube: el estado de la nube, simulado
+        time.sleep(random.uniform(0.2, 0.6))
+        return dict(self._planes)
+
+    def mandar_dato_nube(self, codigo, valor):
+        # Como luces_lib.LuzTuya.mandar_dato_nube: guarda el valor en la luz simulada
+        import base64
+        time.sleep(random.uniform(0.2, 0.5))
+        self._planes[codigo] = base64.b64encode(bytes(valor)).decode()
+
     def mandar_horarios(self, lista):
         # Como luces_lib.LuzMagic.mandar_horarios: arma el mensaje con la misma función
         # de flux_led que usa sendTimers y guarda en la luz simulada lo que quedaría
@@ -207,24 +262,47 @@ HORARIOS_DEMO_3 = [
 ]
 
 # Horarios de la nube de Tuya para la demo (como los devuelve GET /v2.0/cloud/timer/device/{id})
+_ZONA = "America/Argentina/Buenos_Aires"
 HORARIOS_NUBE_DEMO = [
-    {"time": "07:15", "loops": "0111110", "date": "", "enable": True,
-     "functions": [{"code": "switch_led", "value": True}]},
-    {"time": "23:45", "loops": "1111111", "date": "", "enable": True,
-     "functions": [{"code": "switch_led", "value": False}]},
-    {"time": "19:30", "loops": "1000001", "date": "", "enable": False,
-     "functions": [{"code": "switch_led", "value": True}]},
-    {"time": "21:00", "loops": "0000000", "date": "20251130", "enable": True,
-     "functions": [{"code": "switch_led", "value": False}]},
-    {"time": "18:00", "loops": "0000010", "date": "", "enable": True,
+    {"timer_id": "demo-1", "alias_name": "", "timezone_id": _ZONA, "time": "07:15", "loops": "0111110",
+     "date": "", "enable": True, "functions": [{"code": "switch_led", "value": True}]},
+    {"timer_id": "demo-2", "alias_name": "", "timezone_id": _ZONA, "time": "23:45", "loops": "1111111",
+     "date": "", "enable": True, "functions": [{"code": "switch_led", "value": False}]},
+    {"timer_id": "demo-3", "alias_name": "", "timezone_id": _ZONA, "time": "19:30", "loops": "1000001",
+     "date": "", "enable": False, "functions": [{"code": "switch_led", "value": True}]},
+    {"timer_id": "demo-4", "alias_name": "", "timezone_id": _ZONA, "time": "21:00", "loops": "0000000",
+     "date": "20251130", "enable": True, "functions": [{"code": "switch_led", "value": False}]},
+    {"timer_id": "demo-5", "alias_name": "", "timezone_id": _ZONA, "time": "18:00", "loops": "0000010",
+     "date": "", "enable": True,
      "functions": [{"code": "switch_led", "value": True}, {"code": "colour_data_v2", "value": "{...}"}]},
+    # Con un nombre que la nube rechaza al editar (simula el error 40004001 de la prueba real)
+    {"timer_id": "demo-6", "alias_name": "Siesta (finde)", "timezone_id": _ZONA, "time": "15:00",
+     "loops": "1000001", "date": "", "enable": True, "functions": [{"code": "switch_led", "value": False}]},
 ]
+
+def _b64(texto_hex):
+    import base64
+    return base64.b64encode(bytes.fromhex(texto_hex.replace(" ", ""))).decode()
+
+
+# Planes de sueño y despertar para la demo (mismo formato que los reales; valores de ejemplo)
+PLANES_DEMO = {
+    # Sueño: todos los días 23:00, se apaga en 30 min, ámbar
+    "sleep_mode": _b64("00 01  01 7F 06 17 00 00 1E 64 50 00 00"),
+    # Despertar: lun-vie pico 07:00 (sube 15, queda 45) celeste; sáb-dom pico 09:30 (sube 30, OFF) rosa;
+    # uno en modo blanco (se edita en SmartLife)
+    "wakeup_mode": _b64("00 03  01 3E 03 07 00 01 5E 50 64 00 00 09"
+                        "       01 41 06 09 1E 03 20 46 5A 00 00 00"
+                        "       01 08 02 12 00 00 00 00 00 28 10 06"),
+    "rhythm_mode": _b64("00 00 00 00 00"),
+}
 
 # Nombres genéricos de ejemplo: no son los de las luces reales (la demo sirve
 # también para capturas que se suben al repo)
 LUCES = [
     LuzDemo("Lámpara", color=(255, 57, 9), brillo=100, horarios=HORARIOS_DEMO),
-    LuzDemo("Escritorio", blanco=True, modo="white", brillo=60, temperatura=20, nube=HORARIOS_NUBE_DEMO),
+    LuzDemo("Escritorio", blanco=True, modo="white", brillo=60, temperatura=20, nube=HORARIOS_NUBE_DEMO,
+            planes=PLANES_DEMO),
     LuzDemo("Repisa", color=(0, 210, 190), brillo=70, horarios=HORARIOS_DEMO_3),
     LuzDemo("Tira LED", encendida=False, color=(180, 60, 255), brillo=40, horarios=HORARIOS_DEMO_2),
     LuzDemo("Balcón (demo)", responde=False, nube="permisos"),  # horarios de la nube: error de permisos

@@ -288,14 +288,16 @@ class LuzMagic:
 
 class LuzTuya:
     tiene_color = True
-    # Horarios: se leen por la nube de Tuya (nube_tuya.py), solo lectura. tiene_horarios
-    # queda para los de la Magic Home (editar, pausar, respaldos); estos van aparte.
+    # Horarios: están en la nube de Tuya (nube_tuya.py): se leen y se manejan desde ahí.
+    # tiene_horarios queda para los de la Magic Home (editar, pausar, respaldos); estos van aparte.
     horarios_nube = True
     pausa_en_luz = True  # nada de la pausa de la Magic Home (pausados.py) se les aplica
 
-    def __init__(self, nombre, nombre_json, version, blanco=False):
+    def __init__(self, nombre, nombre_json, version, blanco=False, planes=False):
         self.nombre = nombre
         self.version = version
+        # planes: tiene planes de sueño y despertar (sleep_mode y wakeup_mode, por la nube)
+        self.planes_nube = planes
         self.blanco = blanco  # True si además de color tiene modo blanco
         with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
@@ -306,6 +308,34 @@ class LuzTuya:
         Usa el ID que ya se cargó de devices.json; nunca lo devuelve a la pantalla."""
         import nube_tuya
         return nube_tuya.leer_horarios(self.datos[0])
+
+    def leer_estado_nube(self):
+        """El estado de esta luz en la nube ({código: valor}), para los planes. Solo lee."""
+        import nube_tuya
+        return nube_tuya.leer_estado(self.datos[0])
+
+    def mandar_dato_nube(self, codigo, valor):
+        """Manda un dato Raw (bytes) por la nube, una vez. Lo llama el servidor, con sus resguardos."""
+        import nube_tuya
+        nube_tuya.mandar_dato(self.datos[0], codigo, valor)
+
+    # Horarios simples de la nube: los llama el servidor, con sus resguardos. El ID de la
+    # luz nunca sale de acá; los de los horarios no van a la pantalla.
+    def crear_horario_nube(self, cuerpo):
+        import nube_tuya
+        return nube_tuya.crear_horario(self.datos[0], cuerpo)
+
+    def editar_horario_nube(self, cuerpo):
+        import nube_tuya
+        nube_tuya.editar_horario(self.datos[0], cuerpo)
+
+    def estado_horario_nube(self, timer_id, activo):
+        import nube_tuya
+        nube_tuya.estado_horario(self.datos[0], timer_id, activo)
+
+    def borrar_horario_nube(self, timer_id):
+        import nube_tuya
+        nube_tuya.borrar_horario(self.datos[0], timer_id)
 
     def _nuevo(self):
         dev = tinytuya.BulbDevice(*self.datos)
@@ -492,6 +522,6 @@ class LuzTuya:
 
 LUCES = [
     LuzMagic("Cama", *leer_config("magic_ip")),
-    LuzTuya("Velador", "velador", 3.4, blanco=True),
+    LuzTuya("Velador", "velador", 3.4, blanco=True, planes=True),
     LuzTuya("Techo", "Smart Music Strip Light", 3.3),
 ]

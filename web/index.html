@@ -51,21 +51,23 @@
       <div id="grupos" class="grupos"></div>
     </section>
 
-    <!-- Horarios guardados en las luces: cerrada al abrir la app; se leen al desplegarla -->
-    <section id="seccion-horarios" aria-labelledby="t-horarios" hidden>
+    <!-- Horarios: siempre visible. Arriba, la programación por grupos; abajo, un bloque por
+         luz, cerrado al abrir la app: cada luz se lee recién al desplegar su bloque -->
+    <section id="seccion-horarios" aria-labelledby="t-horarios">
       <div class="titulo-seccion">
-        <h2 id="t-horarios">
-          <button id="abrir-horarios" class="titulo-desplegable" aria-expanded="false" aria-controls="horarios-cuerpo">
-            Horarios
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-        </h2>
-        <button id="leer-horarios" class="boton" hidden>Leer de nuevo</button>
+        <h2 id="t-horarios">Horarios</h2>
       </div>
       <p id="aviso-pausados-vencidos" class="aviso error-horarios" role="alert" hidden></p>
-      <div id="horarios-cuerpo" hidden>
-        <div id="horarios" class="horarios"></div>
-      </div>
+      <article class="tarjeta programacion-grupos" aria-labelledby="t-programacion-grupos">
+        <div>
+          <h3 id="t-programacion-grupos">Programación por grupos</h3>
+          <p class="tenue">Un mismo horario para todas las luces de un grupo.</p>
+        </div>
+        <button type="button" class="boton" disabled aria-describedby="pronto-grupos">
+          Armar programación <span id="pronto-grupos" class="etiqueta-pronto">Próximamente</span>
+        </button>
+      </article>
+      <div id="horarios" class="horarios"></div>
     </section>
     </div>
   </main>
@@ -148,42 +150,112 @@
     </form>
   </dialog>
 
-  <!-- Editar un horario: por ahora solo "Revisar" (relee y simula; no escribe nada en la luz) -->
-  <dialog id="dialogo-horario" class="dialogo dialogo-ancho">
-    <form method="dialog" id="form-horario">
-      <h3 id="horario-titulo">Editar horario</h3>
-      <p id="horario-antes" class="ayuda-dialogo"></p>
+  <!-- Un plan de sueño o despertar (Tuya): ver y editar. Guardar es la confirmación -->
+  <dialog id="dialogo-plan" class="dialogo dialogo-ancho">
+    <form method="dialog" id="form-plan">
+      <h3 id="plan-titulo">Plan</h3>
+      <p id="plan-ayuda" class="ayuda-dialogo"></p>
+      <div class="campo">
+        <span>Inicio (24 horas)</span>
+        <div class="hora-campos">
+          <input id="p-hora" type="number" min="0" max="23" step="1" aria-label="Hora de inicio">
+          <b>:</b>
+          <input id="p-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto de inicio">
+        </div>
+        <p id="p-fin" class="ayuda-dialogo" aria-live="polite"></p>
+      </div>
+      <fieldset class="campo">
+        <legend>Días</legend>
+        <div id="p-dias" class="dias-editar"></div>
+      </fieldset>
+      <div class="campo campos-accion">
+        <label class="fila-control"><span id="p-trans-etiqueta">Transición</span>
+          <input id="p-transicion" type="range" min="5" max="120" step="5"><output id="p-transicion-valor"></output></label>
+        <label class="fila-control" id="p-fila-duracion"><span>Queda prendida</span>
+          <input id="p-duracion" type="range" min="0" max="120" step="5"><output id="p-duracion-valor"></output></label>
+      </div>
+      <div id="p-color" class="campo campos-accion">
+        <div class="fila-control"><span>Color</span><span id="p-muestra" class="muestra muestra-plan" aria-hidden="true"></span></div>
+        <label class="fila-control"><span>Tono</span>
+          <input id="p-tono" type="range" min="0" max="360" step="1"><output id="p-tono-valor"></output></label>
+        <p id="p-tono-ayuda" class="ayuda-dialogo">El tono todavía se cambia en SmartLife.</p>
+        <label class="fila-control"><span>Saturación</span>
+          <input id="p-saturacion" type="range" min="0" max="100" step="1"><output id="p-saturacion-valor"></output></label>
+        <label class="fila-control"><span>Brillo</span>
+          <input id="p-valor" type="range" min="1" max="100" step="1"><output id="p-valor-valor"></output></label>
+      </div>
+      <p id="p-color-smartlife" class="ayuda-dialogo" hidden></p>
+      <p id="p-activo" class="ayuda-dialogo"></p>
+      <p id="plan-error" class="error" role="alert"></p>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" id="plan-cerrar" class="boton">Cerrar</button>
+        <button type="submit" id="plan-guardar" class="boton principal">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Un horario simple (Tuya en la nube, o la Magic Home): ver, editar, crear y borrar -->
+  <dialog id="dialogo-hn" class="dialogo dialogo-ancho">
+    <form method="dialog" id="form-hn">
+      <h3 id="hn-titulo">Horario</h3>
+      <p id="hn-ayuda" class="ayuda-dialogo"></p>
       <div class="campo">
         <span>Hora (24 horas)</span>
         <div class="hora-campos">
-          <input id="h-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
+          <input id="hn-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
           <b>:</b>
-          <input id="h-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto">
+          <input id="hn-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto">
         </div>
       </div>
       <fieldset class="campo">
         <legend>Días</legend>
-        <div id="h-dias" class="dias-editar"></div>
+        <div id="hn-dias" class="dias-editar"></div>
+        <p id="hn-cuando" class="ayuda-dialogo" aria-live="polite"></p>
       </fieldset>
       <fieldset class="campo">
         <legend>Acción</legend>
-        <div id="h-accion" class="segmento"></div>
+        <div id="hn-accion" class="segmento">
+          <button type="button" data-valor="prender" aria-pressed="false">Prender</button>
+          <button type="button" data-valor="apagar" aria-pressed="false">Apagar</button>
+        </div>
       </fieldset>
-      <div id="h-campos-color" class="campo campos-accion">
-        <label class="fila-control"><span>Color</span><input id="h-color" type="color"></label>
-        <label class="fila-control"><span>Brillo</span><input id="h-brillo" type="range" min="1" max="100"><output id="h-brillo-valor"></output></label>
+      <!-- Solo en la Magic Home: color y brillo, y en qué lugar va un horario nuevo si no hay libres -->
+      <div id="hn-campos-color" class="campo campos-accion" hidden>
+        <label class="fila-control"><span>Color</span><input id="hn-color" type="color"></label>
+        <label class="fila-control"><span>Brillo</span><input id="hn-brillo" type="range" min="1" max="100"><output id="hn-brillo-valor"></output></label>
       </div>
-      <p id="h-ayuda-como-estaba" class="ayuda-dialogo" hidden>Prende sin mandar color ni blanco: con qué color
-        o modo prende lo decide el controlador.</p>
-      <div id="h-campos-blanco" class="campo campos-accion">
-        <label class="fila-control"><span>Blanco cálido</span><input id="h-nivel" type="range" min="1" max="100"><output id="h-nivel-valor"></output></label>
-      </div>
-      <p id="horario-error" class="error" role="alert"></p>
-      <div id="horario-resultado" class="resultado-revision"></div>
-      <div class="botones">
+      <p id="hn-ayuda-como-estaba" class="ayuda-dialogo" hidden>Prende sin mandar color: con qué color
+        prende lo decide el controlador.</p>
+      <fieldset id="hn-lugar" class="campo" hidden>
+        <legend>No hay lugar libre: elegí cuál reemplazar</legend>
+        <div id="hn-lugares" class="lista-reemplazo"></div>
+      </fieldset>
+      <p id="hn-activo" class="ayuda-dialogo"></p>
+      <p id="hn-error" class="error" role="alert"></p>
+      <div class="botones" id="hn-botones">
+        <button type="button" id="hn-borrar" class="boton peligro">Borrar</button>
         <span class="espacio"></span>
-        <button type="button" id="horario-cerrar" class="boton">Cerrar</button>
-        <button type="submit" id="horario-revisar" class="boton principal">Revisar</button>
+        <button type="button" id="hn-cerrar" class="boton">Cerrar</button>
+        <button type="submit" id="hn-guardar" class="boton principal">Guardar</button>
+      </div>
+      <div class="confirmar-borrar" id="hn-confirmar" hidden>
+        <p id="hn-confirmar-texto" class="ayuda-dialogo"></p>
+        <div id="hn-confirmar-cambios" class="resultado-revision"></div>
+        <div class="botones">
+          <span class="espacio"></span>
+          <button type="button" id="hn-no-borrar" class="boton">No</button>
+          <button type="button" id="hn-si-borrar" class="boton principal peligro-lleno">Sí, borrar</button>
+        </div>
+      </div>
+      <!-- Magic Home: solo aparece si la escritura corre o borra algo, o pisa un horario -->
+      <div class="confirmar-borrar" id="hn-revision" hidden>
+        <div id="hn-revision-cuerpo" class="resultado-revision"></div>
+        <div class="botones">
+          <span class="espacio"></span>
+          <button type="button" id="hn-cancelar-cambio" class="boton">Cancelar</button>
+          <button type="button" id="hn-confirmar-cambio" class="boton principal">Confirmar</button>
+        </div>
       </div>
     </form>
   </dialog>

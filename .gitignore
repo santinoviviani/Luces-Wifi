@@ -13,3 +13,4 @@ config_local.json
 tuya_nube.json
 respaldos_horarios/
 capturas_sueno/
+capturas_horarios_tuya/

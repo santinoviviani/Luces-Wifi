@@ -486,6 +486,31 @@ def simular_pausar(crudos, lugar, protocolo):
             "objetivo": objetivo}  # lo que se manda (misma receta que se simuló)
 
 
+def simular_borrar(crudos, lugar, protocolo):
+    """Qué quedaría en la luz con `lugar` vacío (borrar ese horario). Como pausar, pero vale
+    para cualquier lugar con algo (también vencidos, desactivados o sin interpretar) y no se
+    guarda nada en la app. Los demás tienen que quedar idénticos byte a byte (si no, bloquea);
+    lo que flux_led corra de lugar o borre (vencidos) va en las filas y en "borrados"."""
+    crudos = [bytes(c) for c in crudos]
+    if _incompleto(crudos, protocolo):
+        return _falla("El controlador no informó sus lugares completos")
+    if not 1 <= lugar <= protocolo.timer_count:
+        raise ValueError("Lugar inválido")
+    if es_vacio_limpio(crudos[lugar - 1]):
+        raise ValueError("Ese lugar ya está vacío: no hay nada para borrar")
+    objetivo = list(crudos)
+    objetivo[lugar - 1] = _vacio(protocolo.timer_len)
+    envio = _simular_envio(objetivo, lista_de_respaldo(objetivo), protocolo)
+    if envio is None:
+        return _falla("flux_led armó un mensaje que no se pudo revisar")
+    esperados = envio["esperados"]
+    return {"bloqueos": envio["bloqueos_filas"] + envio["bloqueos_borrados"],
+            "filas": _filas_objetivo(crudos, esperados, envio["fuentes"]),
+            "borrados": envio["borrados"], "esperados": esperados, "huella_plan": huella(esperados),
+            "borrado": interpretar(crudos[lugar - 1], lugar), "crudo_borrado": crudos[lugar - 1],
+            "objetivo": objetivo}  # lo que se manda (misma receta que se simuló)
+
+
 def simular_reactivar(crudos, crudo, protocolo, lugar_preferido=None):
     """Qué quedaría en la luz con el horario pausado `crudo`: en `lugar_preferido` (donde
     estaba) si sigue libre, y si no en el primer lugar libre.

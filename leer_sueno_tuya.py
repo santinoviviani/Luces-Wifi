@@ -27,26 +27,20 @@ Cada campo dice [confirmado] o [sin confirmar]. Si existe capturas_sueno/conocid
 compara con esos valores. Nunca muestra claves, IDs ni IPs. capturas_sueno/ está en el .gitignore.
 """
 import argparse
-import base64
-import binascii
 import datetime
 import json
 import os
 import re
 import sys
 
+# El formato confirmado vive en planes_tuya.py (lo usa también la app)
+from planes_tuya import DATOS, PLANES, DIAS, FORMA, a_bytes, texto_dias, hhmm, planes, tiempos, texto_minutos
+
 CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "capturas_sueno")
-DATOS = {"30": "rhythm_mode", "31": "sleep_mode", "32": "wakeup_mode"}
-PLANES = {"31": "sueño", "32": "despertar"}
 CONFIRMADO, SIN_CONFIRMAR = "[confirmado]", "[sin confirmar]"
 
 SALIDA_OK, SALIDA_CONFIG, SALIDA_PERMISOS, SALIDA_OTRO = 0, 1, 2, 3
 
-# Días: bit 0 = domingo ... bit 6 = sábado (confirmado con la primera lectura)
-DIAS = ["dom", "lun", "mar", "mie", "jue", "vie", "sab"]
-
-# Forma confirmada: cabecera de 2 bytes; sueño 11 bytes por plan, despertar 12
-FORMA = {"31": (2, 11), "32": (2, 12)}
 # Otras formas de la documentación: solo se prueban si la confirmada no encaja
 OTRAS_FORMAS = [
     ("cabecera de 2 bytes, planes de 12", 2, 12),
@@ -94,73 +88,24 @@ def tapar(texto, secretos):
     return texto
 
 
-def a_bytes(valor):
-    """Valor de un dato Raw → (bytes, cómo venía). La red local y la nube lo mandan en Base64."""
-    if isinstance(valor, (bytes, bytearray)):
-        return bytes(valor), "bytes"
-    if not isinstance(valor, str):
-        return None, f"tipo {type(valor).__name__}"
-    texto = valor.strip()
-    if texto == "":
-        return b"", "vacío"
-    try:
-        return base64.b64decode(texto, validate=True), "Base64"
-    except (binascii.Error, ValueError):
-        pass
-    if re.fullmatch(r"(?:[0-9a-fA-F]{2})+", texto):
-        return bytes.fromhex(texto), "hex"
-    return None, "texto que no es Base64 ni hex"
 
 
 def hexa(b):
     return " ".join(f"{x:02X}" for x in b)
 
 
-def texto_dias(mascara):
-    if mascara == 0:
-        return "una sola vez"
-    if mascara & 0x7F == 0x7F:
-        return "todos los días"
-    return ", ".join(d for i, d in enumerate(DIAS) if mascara & (1 << i))
 
 
-def hhmm(minutos):
-    minutos %= 24 * 60
-    return f"{minutos // 60:02d}:{minutos % 60:02d}"
 
 
 def marca(campo):
     return CONFIRMADO if campo in CONFIRMADOS else SIN_CONFIRMAR
 
 
-def planes(b, cabecera, tam):
-    """Los planes según una forma, o None si el largo o la cantidad no encajan."""
-    if len(b) < cabecera or (len(b) - cabecera) % tam:
-        return None
-    cantidad = b[cabecera - 1]
-    if cantidad * tam != len(b) - cabecera:
-        return None
-    lista = []
-    for k in range(cantidad):
-        n = b[cabecera + k * tam: cabecera + (k + 1) * tam]
-        lista.append({"activado": n[0], "dias": n[1], "paso": n[2], "hora": n[3], "minuto": n[4],
-                      "tono": n[5] * 100 + n[6], "saturacion": n[7], "valor": n[8], "brillo": n[9],
-                      "temperatura": n[10], "duracion": n[11] if tam == 12 else None})
-    return lista
 
 
-def tiempos(p, tipo):
-    """(inicio, fin) en minutos, como los muestra SmartLife."""
-    hora = p["hora"] * 60 + p["minuto"]
-    trans = p["paso"] * 5
-    if tipo == "despertar":  # la hora guardada es el pico
-        return hora - trans, hora + (p["duracion"] or 0) * 5
-    return hora, hora + trans  # sueño: la hora guardada es el inicio
 
 
-def texto_minutos(m):
-    h, m = divmod(m, 60)
-    return f"{h} h {m:02d}" if h and m else f"{h} h" if h else f"{m} min"
 
 
 def describir(p, tipo):

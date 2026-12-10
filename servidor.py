@@ -16,7 +16,7 @@ WEB = os.path.join(CARPETA, "web")
 HOSTS_PERMITIDOS = ("127.0.0.1", "localhost")
 
 
-def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5):
+def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None):
     if demo:
         # grupos.py importa de luces_lib: en demo, que use las luces simuladas
         # (no se lee devices.json ni se manda nada a la red)
@@ -27,17 +27,25 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
         # Los respaldos de la demo tampoco van al repo
         carpeta_respaldos = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_respaldos")
         ruta_pausados = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_pausados.json")
+        ruta_pausas_tuya = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_pausas_tuya.json")
     else:
         archivo_grupos = archivo_moods = None
         carpeta_respaldos = None  # respaldos_horarios/ (en el .gitignore)
         ruta_pausados = None  # %APPDATA%\\LucesWifi\\horarios_pausados.json (fuera del repo)
+        ruta_pausas_tuya = None  # %APPDATA%\\LucesWifi\\pausas_tuya.json (fuera del repo)
 
     import luces_lib
     import horarios
     import respaldos
     import pausados
     import horarios_tuya
+    import planes_tuya
+    import pausas_tuya
+    import base64
     ruta_pausados = ruta_pausados or pausados.ruta_por_defecto()
+    ruta_pausas_tuya = ruta_pausas_tuya or pausas_tuya.ruta_por_defecto()
+    if espera_nube is None:
+        espera_nube = 0.3 if demo else 4  # segundos entre mandar a la nube y cada relectura
     from grupos import Grupos, accion_grupo
     from moods import Moods, aplicar_mood, leer_para_mood
 
@@ -236,12 +244,12 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
             except Exception:
                 return jsonify(ok=True, controles=None)
 
-    # ---------- horarios (solo lectura) ----------
+    # ---------- horarios ----------
 
     def sin_horarios(luz):
         # Las rutas de la Magic Home (editar, pausar, respaldos, reloj) no van para las Tuya
         if luz is not None and getattr(luz, "horarios_nube", False):
-            return error("Los horarios de esta luz son de solo lectura: se editan en SmartLife.", 400)
+            return error("Los horarios de esta luz están en la nube de Tuya: se manejan con sus propios botones.", 400)
         return error("Esta luz no tiene horarios", 404)
 
     @app.get("/api/luces/<int:i>/horarios")
@@ -264,17 +272,36 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
         return jsonify(**vista_horarios(leido, luz))
 
     def leer_horarios_nube(luz):
-        # Tuya: los horarios están en su nube. Solo lectura, con el candado de la luz.
+        # Tuya: los horarios están en su nube. Se leen con el candado de la luz (se manejan
+        # con las rutas /horarios-nube/, más abajo).
         # A la pantalla van solo las filas: nunca IDs (del dispositivo ni de los horarios).
+        # Los planes de sueño y despertar (si la luz los tiene) van aparte: si fallan, el
+        # error queda en su bloque y los horarios se muestran igual. A la pantalla van solo
+        # las filas y una huella de cada valor (para detectar cambios): nunca los bytes.
+        planes = planes_error = planes_aviso = None
         try:
             with CANDADOS[luz.nombre]:
-                resultado = luz.leer_horarios_nube()
-            filas = horarios_tuya.filas(resultado, datetime.datetime.now())
+                lista = horarios_tuya.lista_de_horarios(luz.leer_horarios_nube())
+                # Con el candado tomado: ninguna escritura puede estar a mitad de camino
+                vista_nube = datos_horarios_nube(luz, lista)
+                if getattr(luz, "planes_nube", False):
+                    try:
+                        planes, planes_aviso = vista_planes(luz, luz.leer_estado_nube())
+                    except horarios_tuya.ErrorNube as e:
+                        planes_error = str(e)
+                    except Exception:
+                        planes_error = "No se pudieron leer los planes de sueño y despertar."
         except horarios_tuya.ErrorNube as e:
             return error(str(e), 403 if e.tipo == "permisos" else 502)
         except Exception:
             return error("No se pudieron leer los horarios de la nube.", 502)
-        return jsonify(tipo="tuya", horarios=filas)
+        respuesta = {"tipo": "tuya", **vista_nube}
+        if getattr(luz, "planes_nube", False):
+            respuesta["planes"] = planes or {}
+            respuesta["planes_error"] = planes_error
+            respuesta["planes_aviso"] = planes_aviso
+            respuesta["tono_editable"] = planes_tuya.TONO_EDITABLE
+        return jsonify(respuesta)
 
     def limpiar_sobrantes(luz, crudos):
         """Saca del archivo de pausados las pausas que ya no hacen falta: la luz
@@ -643,7 +670,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
         return horarios.simular_reactivar(leido["crudos"], original, leido["protocolo"], entrada.get("lugar"))
 
     def respuesta_revision(plan):
-        plan = {k: v for k, v in plan.items() if k not in ("esperados", "crudo_pausado", "objetivo", "crudo_en_luz")}
+        plan = {k: v for k, v in plan.items()
+                if k not in ("esperados", "crudo_pausado", "crudo_borrado", "objetivo", "crudo_en_luz")}
         return jsonify(plan)  # sin bytes: alcanza con la huella_plan
 
     @app.post("/api/luces/<int:i>/horarios/pausar/revisar")
@@ -692,6 +720,61 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
         if plan["huella_plan"] != datos.get("huella_plan"):
             return error("El resultado cambió desde que lo revisaste. No se escribió nada: revisá de nuevo.", 409)
         return None
+
+    # ---------- borrar un horario (Magic Home): el lugar queda vacío ----------
+    # Los mismos resguardos que editar: releer y comparar la huella, simular con la función
+    # de flux_led (construct_set_timers), comparar byte a byte los demás (bloquea si alguno
+    # no queda idéntico), respaldo con la captura «antes», mandar una copia y verificar.
+
+    def preparar_borrar(luz, datos):
+        """Relee, compara la huella y simula. Devuelve (leido, plan, lugar) o una respuesta de
+        error. Con el candado de la luz tomado."""
+        try:
+            lugar = int(datos.get("lugar"))
+        except (TypeError, ValueError):
+            return error("Lugar inválido", 400)
+        try:
+            leido = luz.leer_horarios()
+        except Exception as e:
+            return error(*texto_falla(e))
+        if horarios.huella(leido["crudos"]) != datos.get("huella"):
+            return error("Los horarios de la luz cambiaron desde la última lectura. "
+                         "No se borró nada: leelos de nuevo.", 409)
+        try:
+            plan = horarios.simular_borrar(leido["crudos"], lugar, leido["protocolo"])
+        except ValueError as e:
+            return error(str(e), 400)
+        return leido, plan, lugar
+
+    @app.post("/api/luces/<int:i>/horarios/borrar/revisar")
+    def revisar_borrar(i):
+        # Solo simula (no escribe): qué se corre o se borra además, y si hay bloqueos
+        luz = buscar_luz(i)
+        if luz is None or not getattr(luz, "tiene_horarios", False):
+            return sin_horarios(luz)
+        with CANDADOS[luz.nombre]:
+            r = preparar_borrar(luz, request.get_json(silent=True) or {})
+        return respuesta_revision(r[1]) if isinstance(r, tuple) and len(r) == 3 else r
+
+    @app.post("/api/luces/<int:i>/horarios/borrar")
+    def borrar_horario(i):
+        luz = buscar_luz(i)
+        if luz is None or not getattr(luz, "tiene_horarios", False):
+            return sin_horarios(luz)
+        datos = request.get_json(silent=True) or {}
+        with CANDADOS[luz.nombre]:
+            r = preparar_borrar(luz, datos)
+            if not (isinstance(r, tuple) and len(r) == 3):
+                return r
+            leido, plan, lugar = r
+            # Tiene que dar lo mismo que se confirmó (huella_plan) y sin bloqueos
+            fallo = controlar_plan(plan, datos)
+            if fallo:
+                return fallo
+            return respaldar_mandar_verificar(
+                luz, leido, plan, horarios.lista_de_respaldo(plan["objetivo"]), f"borrar lugar {lugar}",
+                {"borrado": respaldos.a_hex([plan["crudo_borrado"]])[0]},
+                al_terminar=lambda estado: {"borrado": plan["borrado"], **otros_cambios(plan)} if estado == "ok" else {})
 
     @app.post("/api/luces/<int:i>/horarios/pausar")
     def pausar_horario(i):
@@ -866,6 +949,650 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
                 return fallo("No se pudo guardar el respaldo")
             return fallo("No se pudo verificar que volviera")
 
+    # ---------- planes de sueño y despertar de las Tuya (por la nube) ----------
+    # Apagar, prender y editar: cada escritura toma el candado de la luz y, adentro,
+    # relee de la nube, compara la huella con la que tenía la pantalla, arma el valor nuevo
+    # cambiando solo los bytes de ese plan (planes_tuya controla que el resto quede
+    # idéntico), guarda un respaldo con la captura «antes», manda una sola vez y relee para
+    # verificar. Solo se avisa algo si hay un problema.
+
+    DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+    VOLVER = {}  # "Volver a como estaba" después de un problema: id → (luz, dato, valor de antes, huella)
+
+    class Problema(Exception):
+        def __init__(self, texto, codigo=502, **extra):
+            super().__init__(texto)
+            self.codigo, self.extra = codigo, extra
+
+    def problema(p):
+        return jsonify(error=str(p), **p.extra), p.codigo
+
+    def bytes_de(estado, dato):
+        codigo = planes_tuya.CODIGO[dato]
+        return planes_tuya.a_bytes(estado[codigo])[0] if codigo in estado else None
+
+    def texto_fecha(dt):
+        return f"{DIAS_CORTOS[dt.weekday()]} {dt:%d/%m %H:%M}"
+
+    def vista_planes(luz, estado):
+        """Filas de los planes y, en los apagados «solo esta vez», cuándo vuelven.
+        Saca del archivo las pausas que ya no hacen falta (el plan está activo o ya no está)."""
+        vista = planes_tuya.vista(estado)
+        try:
+            pausas = [e for e in pausas_tuya.leer(ruta_pausas_tuya) if e["luz"] == luz.nombre]
+        except (OSError, pausas_tuya.PausasIlegibles) as e:
+            return vista, (f"No se pudo leer pausas_tuya.json ({e}): no se muestra cuándo vuelven los planes "
+                           "apagados solo esta vez, y la app no los reactiva.")
+        sobrantes = []
+        for e in pausas:
+            bloque = vista.get(e["dato"])
+            if not bloque or bloque.get("error"):
+                continue
+            numeros = planes_tuya.buscar_por_contenido(bytes_de(estado, e["dato"]), e["dato"], e["contenido"])
+            apagados = [f for f in bloque["planes"] if f["n"] in numeros and f["activo"] is False]
+            if not apagados:
+                sobrantes.append(e["id"])
+                continue
+            vuelve = datetime.datetime.fromisoformat(e["vuelve"])
+            if e.get("fallo"):
+                auto, motivo = False, e["fallo"]
+            elif vuelve < AUTO["inicio"]:
+                auto, motivo = False, "A esa hora la app estaba cerrada"
+            elif len(apagados) > 1:
+                auto, motivo = False, "Hay más de un plan igual"
+            else:
+                auto, motivo = True, ""
+            for f in apagados:
+                f["pausa"] = {"vuelve": texto_fecha(vuelve), "auto": auto, "motivo": motivo}
+        if sobrantes:
+            try:
+                pausas_tuya.quitar(ruta_pausas_tuya, lambda e: e["id"] in sobrantes)
+            except (OSError, pausas_tuya.PausasIlegibles):
+                pass
+        return vista, None
+
+    def escribir_plan(luz, dato, huella, transformar, motivo):
+        """Con el candado de la luz tomado. Devuelve el estado releído (o el leído, si no
+        hizo falta escribir). Errores: Problema (con el texto para la pantalla)."""
+        codigo = planes_tuya.CODIGO[dato]
+        try:
+            estado = luz.leer_estado_nube()
+        except horarios_tuya.ErrorNube as e:
+            raise Problema(f"No se pudieron leer los planes: {e} No se cambió nada.")
+        except Exception:
+            raise Problema("No se pudieron leer los planes. No se cambió nada.")
+        antes = bytes_de(estado, dato)
+        if antes is None:
+            raise Problema("La nube no informó ese dato. No se cambió nada.")
+        if huella is not None and planes_tuya.huella(antes) != huella:
+            raise Problema("Los planes cambiaron desde que los leíste (por ejemplo en SmartLife). "
+                           "No se cambió nada: se vuelven a leer.", 409)
+        try:
+            nuevo = transformar(antes)
+        except planes_tuya.ErrorPlan as e:
+            raise Problema(str(e), 400)
+        if nuevo == antes:
+            return estado
+        if len(nuevo) != len(antes) or planes_tuya.planes(nuevo, *planes_tuya.FORMA[planes_tuya.DP[dato]]) is None:
+            raise Problema("Error interno: el valor armado no encaja con el formato. No se cambió nada.", 500)
+        try:
+            respaldo = respaldos.guardar(luz.nombre, motivo, {
+                "plataforma": "tuya", "dato": codigo,
+                # Captura «antes»: los valores de los planes tal como vinieron de la nube
+                "antes": {c: estado[c] for c in planes_tuya.DATOS.values() if c in estado},
+                "esperado": base64.b64encode(nuevo).decode()}, carpeta=carpeta_respaldos)
+        except OSError:
+            raise Problema("No se pudo guardar el respaldo: no se cambió nada.", 500)
+        incierto = False
+        try:
+            luz.mandar_dato_nube(codigo, nuevo)
+        except horarios_tuya.ErrorNube as e:
+            if e.tipo != "conexion":
+                raise Problema(f"La nube no aceptó el cambio: {e} No cambió nada.")
+            incierto = True
+        except Exception:
+            incierto = True
+        leido = None
+        for _ in range(3):  # la lámpara tarda en informar el valor nuevo
+            time.sleep(espera_nube)
+            try:
+                estado_leido = luz.leer_estado_nube()
+            except Exception:
+                continue
+            leido = bytes_de(estado_leido, dato)
+            if leido == nuevo:
+                return estado_leido
+        id_volver = secrets.token_hex(6)
+        VOLVER[id_volver] = (luz.nombre, dato, antes, planes_tuya.huella(leido) if leido is not None else None)
+        if leido is None:
+            texto = "Se mandó el cambio, pero no se pudo releer: no se sabe cómo quedó."
+        elif leido == antes:
+            texto = ("No se sabe si el cambio llegó: la luz sigue como estaba." if incierto
+                     else "La nube aceptó el cambio, pero al releer la luz sigue como estaba.")
+        else:
+            texto = "Al releer, los planes no quedaron como se esperaba."
+        raise Problema(texto + f" (Respaldo: {respaldo})", 502, volver=id_volver)
+
+    def luz_con_planes(i):
+        luz = buscar_luz(i)
+        return luz if luz is not None and getattr(luz, "planes_nube", False) else None
+
+    def respuesta_planes(luz, estado, nota=""):
+        vista, aviso = vista_planes(luz, estado)
+        return jsonify(planes=vista, planes_aviso=aviso, tono_editable=planes_tuya.TONO_EDITABLE, nota=nota)
+
+    def pedido_plan(datos):
+        dato, n, huella = datos.get("dato"), datos.get("n"), datos.get("huella")
+        if dato not in planes_tuya.DP or not isinstance(n, int) or isinstance(n, bool) or not isinstance(huella, str):
+            return None
+        return dato, n, huella
+
+    @app.post("/api/luces/<int:i>/planes/activo")
+    def plan_activo(i):
+        # Apagar (hasta que lo prendas, o solo esta vez) o prender un plan: solo el byte de activado
+        luz = luz_con_planes(i)
+        if luz is None:
+            return error("Esa luz no tiene planes de sueño y despertar.", 404)
+        datos = request.get_json(silent=True) or {}
+        pedido, activo, solo = pedido_plan(datos), datos.get("activo"), datos.get("solo_esta_vez", False)
+        if pedido is None or not isinstance(activo, bool) or not isinstance(solo, bool) or (activo and solo):
+            return error("Pedido no válido.", 400)
+        dato, n, huella = pedido
+        info = {}
+
+        def transformar(b):
+            info["contenido"] = planes_tuya.contenido(b, dato, n)
+            if solo:
+                info["vuelve"] = planes_tuya.proxima_vuelta(b, dato, n, datetime.datetime.now())
+                if info["vuelve"] is None:
+                    raise planes_tuya.ErrorPlan("Este plan no tiene días: solo se puede apagar hasta que lo prendas.")
+            return planes_tuya.con_activado(b, dato, n, activo)
+
+        with CANDADOS[luz.nombre]:
+            try:
+                estado = escribir_plan(luz, dato, huella, transformar, "prender plan" if activo else "apagar plan")
+            except Problema as p:
+                return problema(p)
+            nota = ""
+            mismo = lambda e: e["luz"] == luz.nombre and e["dato"] == dato and e["contenido"] == info["contenido"]
+            try:
+                if solo:
+                    pausas_tuya.agregar(ruta_pausas_tuya, luz.nombre, dato, info["contenido"], info["vuelve"])
+                else:
+                    pausas_tuya.quitar(ruta_pausas_tuya, mismo)  # prendido, o apagado hasta que lo prendas
+            except (OSError, pausas_tuya.PausasIlegibles):
+                if solo:
+                    nota = "Se apagó, pero no se pudo anotar cuándo vuelve: queda apagado hasta que lo prendas."
+            return respuesta_planes(luz, estado, nota)
+
+    @app.post("/api/luces/<int:i>/planes/guardar")
+    def plan_guardar(i):
+        # Guardar de la ventana del plan (es la confirmación): varios campos de un plan a la vez
+        luz = luz_con_planes(i)
+        if luz is None:
+            return error("Esa luz no tiene planes de sueño y despertar.", 404)
+        datos = request.get_json(silent=True) or {}
+        pedido, cambios = pedido_plan(datos), datos.get("cambios")
+        if pedido is None or not isinstance(cambios, dict):
+            return error("Pedido no válido.", 400)
+        dato, n, huella = pedido
+        info = {}
+
+        def transformar(b):
+            info["antes"] = planes_tuya.contenido(b, dato, n)
+            nuevo = planes_tuya.con_cambios(b, dato, n, cambios)
+            info["despues"] = planes_tuya.contenido(nuevo, dato, n)
+            info["vuelve"] = planes_tuya.proxima_vuelta(nuevo, dato, n, datetime.datetime.now())
+            return nuevo
+
+        with CANDADOS[luz.nombre]:
+            try:
+                estado = escribir_plan(luz, dato, huella, transformar, "editar plan")
+            except Problema as p:
+                return problema(p)
+            nota = ""
+            if info.get("antes") and info["antes"] != info["despues"]:
+                # Si estaba apagado solo esta vez, la pausa sigue con el plan nuevo y su próxima vuelta
+                try:
+                    for e in pausas_tuya.leer(ruta_pausas_tuya):
+                        if e["luz"] == luz.nombre and e["dato"] == dato and e["contenido"] == info["antes"]:
+                            pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], {
+                                "contenido": info["despues"], "fallo": None,
+                                "vuelve": info["vuelve"].isoformat(timespec="seconds")})
+                except (OSError, pausas_tuya.PausasIlegibles):
+                    nota = "Se guardó, pero no se pudo actualizar cuándo vuelve: prendelo a mano."
+            return respuesta_planes(luz, estado, nota)
+
+    @app.post("/api/luces/<int:i>/planes/volver")
+    def plan_volver(i):
+        # Después de un problema: vuelve a escribir el valor de antes (con los mismos resguardos)
+        luz = luz_con_planes(i)
+        datos = request.get_json(silent=True) or {}
+        guardado = VOLVER.get(datos.get("volver")) if isinstance(datos.get("volver"), str) else None
+        if luz is None or guardado is None or guardado[0] != luz.nombre:
+            return error("Ya no se puede volver desde acá: usá el respaldo.", 404)
+        _, dato, antes, huella = guardado
+        with CANDADOS[luz.nombre]:
+            try:
+                estado = escribir_plan(luz, dato, huella, lambda b: antes, "volver plan")
+            except Problema as p:
+                return problema(p)
+            VOLVER.pop(datos["volver"], None)
+            return respuesta_planes(luz, estado)
+
+    def reactivar_planes_vencidos(ahora=None):
+        # Con la app abierta: reactiva los apagados «solo esta vez» cuya vuelta ya llegó.
+        # Los que vencieron con la app cerrada quedan apagados (la fila lo dice).
+        ahora = ahora or datetime.datetime.now()
+        try:
+            lista = pausas_tuya.leer(ruta_pausas_tuya)
+        except (OSError, pausas_tuya.PausasIlegibles):
+            return []
+        hechos = []
+        for e in lista:
+            if e.get("fallo") or not AUTO["inicio"] <= datetime.datetime.fromisoformat(e["vuelve"]) <= ahora:
+                continue
+            luz = POR_NOMBRE.get(e["luz"])
+            if luz is not None and getattr(luz, "planes_nube", False):
+                hechos.append((e["id"], reactivar_plan(luz, e)))
+        return hechos
+
+    def reactivar_plan(luz, e):
+        def transformar(b):
+            # Se busca por contenido, no por número: si no está o hay dos iguales, no se toca nada
+            numeros = planes_tuya.buscar_por_contenido(b, e["dato"], e["contenido"])
+            if not numeros:
+                raise planes_tuya.ErrorPlan("El plan ya no está como quedó al apagarlo")
+            if len(numeros) > 1:
+                raise planes_tuya.ErrorPlan("Hay más de un plan igual")
+            return planes_tuya.con_activado(b, e["dato"], numeros[0], True)
+
+        with CANDADOS[luz.nombre]:
+            try:
+                escribir_plan(luz, e["dato"], None, transformar, "reactivar plan solo")
+            except Problema as p:
+                try:
+                    pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], {"fallo": str(p)})
+                except (OSError, pausas_tuya.PausasIlegibles):
+                    pass
+                return str(p)
+            try:
+                pausas_tuya.quitar(ruta_pausas_tuya, lambda x: x["id"] == e["id"])
+            except (OSError, pausas_tuya.PausasIlegibles):
+                pass
+            return "ok"
+
+    app.reactivar_planes_vencidos = reactivar_planes_vencidos
+
+    # ---------- horarios simples de las Tuya (por la nube) ----------
+    # Prender, apagar (también «solo esta vez»), crear, editar y borrar. Igual que los planes:
+    # cada escritura toma el candado de la luz y, adentro, relee de la nube, compara la
+    # huella de la lista con la que tenía la pantalla, guarda un respaldo con la captura
+    # «antes», manda cada pedido una sola vez y relee para verificar. Solo se toca el
+    # horario elegido (por su lugar en la lista leída, que la huella garantiza), y nunca
+    # «borrar todos» (nube_tuya lo bloquea). La pantalla nunca recibe IDs.
+
+    VOLVER_H = {}  # id → (luz, lo que hay que hacer para volver)
+
+    class Paso:
+        """Un pedido a la nube y cómo saber, al releer, que quedó hecho."""
+
+        def __init__(self, hacer, listo, volver=None, falla="", boton="Volver a como estaba"):
+            self.hacer, self.listo, self.volver, self.falla, self.boton = hacer, listo, volver, falla, boton
+
+    def por_id(lista, timer_id):
+        return next((h for h in (lista or []) if horarios_tuya.id_de(h) == timer_id), None)
+
+    def pasos_estado(luz, timer_id, activo):
+        return [Paso(lambda: luz.estado_horario_nube(timer_id, activo),
+                     lambda l: (por_id(l, timer_id) or {}).get("enable") is activo,
+                     volver=lambda l: {"tipo": "estado", "timer_id": timer_id, "activo": not activo},
+                     falla="La nube aceptó el cambio, pero al releer el horario sigue como estaba.")]
+
+    def pasos_editar(luz, cuerpo, apagar_despues, volver):
+        timer_id = cuerpo["timer_id"]
+        pasos = [Paso(lambda: luz.editar_horario_nube(cuerpo),
+                      lambda l: horarios_tuya.coincide(por_id(l, timer_id), cuerpo),
+                      volver=lambda l: volver,
+                      falla="Al releer, el horario no quedó como se guardó.")]
+        if apagar_despues:  # editar lo reactiva (prueba real): si estaba apagado, se vuelve a apagar
+            pasos.append(Paso(lambda: luz.estado_horario_nube(timer_id, False),
+                              lambda l: (por_id(l, timer_id) or {}).get("enable") is False,
+                              volver=lambda l: {"tipo": "estado", "timer_id": timer_id, "activo": False},
+                              falla="Se guardó, pero quedó prendido (al editar, la nube lo reactiva) y no se pudo "
+                                    "volver a apagarlo.", boton="Apagarlo"))
+        return pasos
+
+    def pasos_borrar(luz, timer_id):
+        return [Paso(lambda: luz.borrar_horario_nube(timer_id), lambda l: por_id(l, timer_id) is None,
+                     falla="La nube aceptó el borrado, pero al releer el horario sigue ahí.")]
+
+    def pasos_crear(luz, cuerpo, ids_antes):
+        def nuevos(l):
+            return [h for h in (l or []) if horarios_tuya.id_de(h) not in ids_antes]
+
+        def volver(l):
+            hechos = [h for h in nuevos(l) if horarios_tuya.coincide(h, cuerpo)]
+            return {"tipo": "borrar", "timer_id": horarios_tuya.id_de(hechos[0])} if len(hechos) == 1 else None
+
+        return [Paso(lambda: luz.crear_horario_nube(cuerpo),
+                     lambda l: len(nuevos(l)) == 1 and horarios_tuya.coincide(nuevos(l)[0], cuerpo),
+                     volver=volver, boton="Borrarlo",
+                     falla="Al releer, el horario nuevo no aparece como se creó.")]
+
+    def lista_nube(luz):
+        try:
+            return horarios_tuya.lista_de_horarios(luz.leer_horarios_nube())
+        except horarios_tuya.ErrorNube as e:
+            raise Problema(f"No se pudieron leer los horarios: {e} No se cambió nada.")
+        except Exception:
+            raise Problema("No se pudieron leer los horarios. No se cambió nada.")
+
+    def texto_rechazo(e):
+        if horarios_tuya.nombre_rechazado(e):
+            return ("La nube no aceptó el nombre de este horario (error 40004001): editalo en SmartLife.")
+        return f"La nube no aceptó el cambio: {e}"
+
+    def escribir_horario_nube(luz, huella, armar, motivo):
+        """Con el candado de la luz tomado. armar(lista) → pasos ([] = no hay nada que cambiar).
+        Devuelve la lista releída. Errores: Problema (con el texto para la pantalla)."""
+        lista = lista_nube(luz)
+        if huella is not None and horarios_tuya.huella(lista) != huella:
+            raise Problema("Los horarios cambiaron desde que los leíste (por ejemplo en SmartLife). "
+                           "No se cambió nada: se vuelven a leer.", 409)
+        try:
+            pasos = armar(lista)
+        except horarios_tuya.ErrorHorario as e:
+            raise Problema(str(e), 400)
+        if not pasos:
+            return lista
+        try:
+            # Captura «antes»: la lista como vino de la nube (con los IDs de los horarios,
+            # sin claves ni el ID de la luz). respaldos_horarios/ está en el .gitignore
+            respaldo = respaldos.guardar(luz.nombre, motivo, {"plataforma": "tuya", "tipo": "horarios simples",
+                                                              "antes": lista}, carpeta=carpeta_respaldos)
+        except OSError:
+            raise Problema("No se pudo guardar el respaldo: no se cambió nada.", 500)
+
+        def fallar(paso, actual, texto):
+            volver = paso.volver(actual) if paso.volver else None
+            extra = {}
+            if volver:
+                id_volver = secrets.token_hex(6)
+                VOLVER_H[id_volver] = (luz.nombre, volver)
+                extra = {"volver": id_volver, "texto_volver": paso.boton}
+            raise Problema(f"{texto} (Respaldo: {respaldo})", 502, **extra)
+
+        for k, paso in enumerate(pasos):
+            incierto = False
+            try:
+                paso.hacer()
+            except horarios_tuya.ErrorNube as e:
+                if e.tipo != "conexion":
+                    if k == 0:
+                        raise Problema(texto_rechazo(e) + " No cambió nada.")
+                    fallar(paso, lista, texto_rechazo(e))
+                incierto = True
+            except Exception:
+                incierto = True
+            leida = None
+            for _ in range(3):  # la nube tarda un poco en mostrar el cambio
+                time.sleep(espera_nube)
+                try:
+                    leida = horarios_tuya.lista_de_horarios(luz.leer_horarios_nube())
+                except Exception:
+                    continue
+                if paso.listo(leida):
+                    break
+            else:
+                if leida is None:
+                    fallar(paso, lista, "Se mandó el cambio, pero no se pudo releer: no se sabe cómo quedó.")
+                fallar(paso, leida, "No se sabe si el cambio llegó: el horario sigue como estaba." if incierto
+                       else paso.falla)
+            lista = leida
+        return lista
+
+    def vista_horarios_nube(luz, lista):
+        """Filas para la pantalla y, en los apagados «solo esta vez», cuándo vuelven. Saca del
+        archivo las pausas que ya no hacen falta (el horario está prendido o ya no está)."""
+        filas = horarios_tuya.filas(lista, datetime.datetime.now())
+        try:
+            pausas = [e for e in pausas_tuya.leer(ruta_pausas_tuya) if e["luz"] == luz.nombre and e["dato"] == "horario"]
+        except (OSError, pausas_tuya.PausasIlegibles) as e:
+            return filas, (f"No se pudo leer pausas_tuya.json ({e}): no se muestra cuándo vuelven los horarios "
+                           "apagados solo esta vez, y la app no los reactiva.")
+        sobrantes = []
+        for e in pausas:
+            iguales = [f for f in filas if horarios_tuya.contenido(lista[f["n"]]) == e["contenido"]]
+            apagados = [f for f in iguales if f["activo"] is False]
+            if not apagados:
+                sobrantes.append(e["id"])
+                continue
+            vuelve = datetime.datetime.fromisoformat(e["vuelve"])
+            if e.get("fallo"):
+                auto, motivo = False, e["fallo"]
+            elif vuelve < AUTO["inicio"]:
+                auto, motivo = False, "A esa hora la app estaba cerrada"
+            elif len(iguales) > 1:
+                auto, motivo = False, "Hay más de un horario igual"
+            else:
+                auto, motivo = True, ""
+            for f in apagados:
+                f["pausa"] = {"vuelve": texto_fecha(vuelve), "auto": auto, "motivo": motivo}
+        if sobrantes:
+            try:
+                pausas_tuya.quitar(ruta_pausas_tuya, lambda e: e["id"] in sobrantes)
+            except (OSError, pausas_tuya.PausasIlegibles):
+                pass
+        return filas, None
+
+    def datos_horarios_nube(luz, lista):
+        filas, aviso = vista_horarios_nube(luz, lista)
+        return {"horarios": filas, "huella_horarios": horarios_tuya.huella(lista),
+                "puede_crear": horarios_tuya.zona(lista) is not None, "horarios_aviso": aviso}
+
+    def luz_con_horarios_nube(i):
+        luz = buscar_luz(i)
+        return luz if luz is not None and getattr(luz, "horarios_nube", False) else None
+
+    def pedido_horario(datos, n_opcional=False):
+        n, huella = datos.get("n"), datos.get("huella")
+        if not isinstance(huella, str):
+            return None
+        if n is None and n_opcional:
+            return n, huella
+        if not isinstance(n, int) or isinstance(n, bool):
+            return None
+        return n, huella
+
+    @app.post("/api/luces/<int:i>/horarios-nube/activo")
+    def horario_nube_activo(i):
+        # Prender, o apagar (hasta que lo prendas, o solo esta vez): PUT .../state, nada más
+        luz = luz_con_horarios_nube(i)
+        if luz is None:
+            return error("Esa luz no tiene horarios en la nube.", 404)
+        datos = request.get_json(silent=True) or {}
+        pedido, activo, solo = pedido_horario(datos), datos.get("activo"), datos.get("solo_esta_vez", False)
+        if pedido is None or not isinstance(activo, bool) or not isinstance(solo, bool) or (activo and solo):
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+        info = {}
+
+        def armar(lista):
+            h = horarios_tuya.buscar(lista, n)
+            info["contenido"] = horarios_tuya.contenido(h)
+            if solo:
+                info["vuelve"] = horarios_tuya.proxima_vuelta(h, datetime.datetime.now())
+                if info["vuelve"] is None:
+                    raise horarios_tuya.ErrorHorario("Es de una sola vez: solo se puede apagar hasta que lo prendas.")
+            if h.get("enable") is activo:
+                return []
+            return pasos_estado(luz, horarios_tuya.id_de(h), activo)
+
+        with CANDADOS[luz.nombre]:
+            try:
+                lista = escribir_horario_nube(luz, huella, armar, "prender horario" if activo else "apagar horario")
+            except Problema as p:
+                return problema(p)
+            nota = ""
+            mismo = lambda e: e["luz"] == luz.nombre and e["dato"] == "horario" and e["contenido"] == info["contenido"]
+            try:
+                if solo:
+                    pausas_tuya.agregar(ruta_pausas_tuya, luz.nombre, "horario", info["contenido"], info["vuelve"])
+                else:
+                    pausas_tuya.quitar(ruta_pausas_tuya, mismo)  # prendido, o apagado hasta que lo prendas
+            except (OSError, pausas_tuya.PausasIlegibles):
+                if solo:
+                    nota = "Se apagó, pero no se pudo anotar cuándo vuelve: queda apagado hasta que lo prendas."
+            return jsonify(nota=nota, **datos_horarios_nube(luz, lista))
+
+    @app.post("/api/luces/<int:i>/horarios-nube/guardar")
+    def horario_nube_guardar(i):
+        # Crear (n = null) o editar (hora, días, prender o apagar). Guardar es la confirmación.
+        luz = luz_con_horarios_nube(i)
+        if luz is None:
+            return error("Esa luz no tiene horarios en la nube.", 404)
+        datos = request.get_json(silent=True) or {}
+        pedido = pedido_horario(datos, n_opcional=True)
+        if pedido is None:
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+        info = {}
+
+        def armar(lista):
+            ahora = datetime.datetime.now()
+            if n is None:
+                cuerpo = horarios_tuya.cuerpo_nuevo(datos, horarios_tuya.zona(lista), ahora)
+                return pasos_crear(luz, cuerpo, {horarios_tuya.id_de(h) for h in lista})
+            h = horarios_tuya.buscar(lista, n)
+            cuerpo = horarios_tuya.cuerpo_editado(h, datos, horarios_tuya.zona(lista), ahora)
+            if horarios_tuya.coincide(h, cuerpo):
+                return []  # no cambió nada
+            despues = dict(h, **{k: v for k, v in cuerpo.items() if k != "timer_id"})
+            info.update(antes=horarios_tuya.contenido(h), despues=horarios_tuya.contenido(despues),
+                        vuelve=horarios_tuya.proxima_vuelta(despues, ahora))
+            volver = {"tipo": "editar", "cuerpo": horarios_tuya.cuerpo_de(h), "apagar": h.get("enable") is False}
+            return pasos_editar(luz, cuerpo, h.get("enable") is False, volver)
+
+        with CANDADOS[luz.nombre]:
+            try:
+                lista = escribir_horario_nube(luz, huella, armar, "crear horario" if n is None else "editar horario")
+            except Problema as p:
+                return problema(p)
+            nota = ""
+            if info.get("antes") and info["antes"] != info["despues"]:
+                # Si estaba apagado solo esta vez, la pausa sigue con el horario nuevo y su próxima vuelta
+                try:
+                    for e in pausas_tuya.leer(ruta_pausas_tuya):
+                        if e["luz"] == luz.nombre and e["dato"] == "horario" and e["contenido"] == info["antes"]:
+                            if info["vuelve"] is None:  # ahora es de una sola vez: apagado hasta que lo prendas
+                                pausas_tuya.quitar(ruta_pausas_tuya, lambda x, i=e["id"]: x["id"] == i)
+                            else:
+                                pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], {
+                                    "contenido": info["despues"], "fallo": None,
+                                    "vuelve": info["vuelve"].isoformat(timespec="seconds")})
+                except (OSError, pausas_tuya.PausasIlegibles):
+                    nota = "Se guardó, pero no se pudo actualizar cuándo vuelve: prendelo a mano."
+            return jsonify(nota=nota, **datos_horarios_nube(luz, lista))
+
+    @app.post("/api/luces/<int:i>/horarios-nube/borrar")
+    def horario_nube_borrar(i):
+        # Borra UN horario (la confirmación está en la pantalla). Sin «volver»: no se recupera.
+        luz = luz_con_horarios_nube(i)
+        if luz is None:
+            return error("Esa luz no tiene horarios en la nube.", 404)
+        pedido = pedido_horario(request.get_json(silent=True) or {})
+        if pedido is None:
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+        with CANDADOS[luz.nombre]:
+            try:
+                lista = escribir_horario_nube(
+                    luz, huella, lambda l: pasos_borrar(luz, horarios_tuya.id_de(horarios_tuya.buscar(l, n))),
+                    "borrar horario")
+            except Problema as p:
+                return problema(p)
+            return jsonify(nota="", **datos_horarios_nube(luz, lista))  # vista_horarios_nube limpia su pausa
+
+    @app.post("/api/luces/<int:i>/horarios-nube/volver")
+    def horario_nube_volver(i):
+        # Después de un problema: deshace lo que se pudo hacer (con los mismos resguardos)
+        luz = luz_con_horarios_nube(i)
+        datos = request.get_json(silent=True) or {}
+        guardado = VOLVER_H.get(datos.get("volver")) if isinstance(datos.get("volver"), str) else None
+        if luz is None or guardado is None or guardado[0] != luz.nombre:
+            return error("Ya no se puede volver desde acá: usá el respaldo.", 404)
+        accion = guardado[1]
+
+        def armar(lista):
+            timer_id = accion.get("timer_id") or accion["cuerpo"]["timer_id"]
+            h = por_id(lista, timer_id)
+            if h is None:
+                raise horarios_tuya.ErrorHorario("Ese horario ya no está. No se cambió nada.")
+            if accion["tipo"] == "estado":
+                return [] if h.get("enable") is accion["activo"] else pasos_estado(luz, timer_id, accion["activo"])
+            if accion["tipo"] == "borrar":
+                return pasos_borrar(luz, timer_id)
+            pasos = [] if horarios_tuya.coincide(h, accion["cuerpo"]) else pasos_editar(luz, accion["cuerpo"], False, None)
+            if accion.get("apagar"):
+                pasos += pasos_estado(luz, timer_id, False)
+            return pasos
+
+        with CANDADOS[luz.nombre]:
+            try:
+                lista = escribir_horario_nube(luz, None, armar, "volver horario")
+            except Problema as p:
+                return problema(p)
+            VOLVER_H.pop(datos["volver"], None)
+            return jsonify(nota="", **datos_horarios_nube(luz, lista))
+
+    def reactivar_horarios_nube_vencidos(ahora=None):
+        # Con la app abierta: prende los apagados «solo esta vez» cuya vuelta ya llegó.
+        # Los que vencieron con la app cerrada quedan apagados (la fila lo dice).
+        ahora = ahora or datetime.datetime.now()
+        try:
+            lista = pausas_tuya.leer(ruta_pausas_tuya)
+        except (OSError, pausas_tuya.PausasIlegibles):
+            return []
+        hechos = []
+        for e in lista:
+            if e["dato"] != "horario" or e.get("fallo"):
+                continue
+            if not AUTO["inicio"] <= datetime.datetime.fromisoformat(e["vuelve"]) <= ahora:
+                continue
+            luz = POR_NOMBRE.get(e["luz"])
+            if luz is not None and getattr(luz, "horarios_nube", False):
+                hechos.append((e["id"], reactivar_horario_nube(luz, e)))
+        return hechos
+
+    def reactivar_horario_nube(luz, e):
+        def armar(lista):
+            # Se busca por contenido, no por lugar ni ID: si no está o hay dos iguales, no se toca nada
+            iguales = [h for h in lista if horarios_tuya.contenido(h) == e["contenido"]]
+            if not iguales:
+                raise horarios_tuya.ErrorHorario("El horario ya no está como quedó al apagarlo")
+            if len(iguales) > 1:
+                raise horarios_tuya.ErrorHorario("Hay más de un horario igual")
+            h = iguales[0]
+            return [] if h.get("enable") is True else pasos_estado(luz, horarios_tuya.id_de(h), True)
+
+        with CANDADOS[luz.nombre]:
+            try:
+                escribir_horario_nube(luz, None, armar, "reactivar horario solo")
+            except Problema as p:
+                try:
+                    pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], {"fallo": str(p)})
+                except (OSError, pausas_tuya.PausasIlegibles):
+                    pass
+                return str(p)
+            try:
+                pausas_tuya.quitar(ruta_pausas_tuya, lambda x: x["id"] == e["id"])
+            except (OSError, pausas_tuya.PausasIlegibles):
+                pass
+            return "ok"
+
+    app.reactivar_horarios_nube_vencidos = reactivar_horarios_nube_vencidos
+
     @app.get("/api/horarios/pausados-vencidos")
     def pausados_vencidos():
         # Al abrir la app: solo lee el archivo de pausados, no consulta ninguna luz
@@ -890,6 +1617,14 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5)
                     reactivar_vencidos()
                 except Exception:
                     pass  # nunca tira abajo el servidor; lo pendiente queda en pausados
+                try:
+                    reactivar_planes_vencidos()
+                except Exception:
+                    pass  # lo pendiente queda en pausas_tuya.json
+                try:
+                    reactivar_horarios_nube_vencidos()
+                except Exception:
+                    pass  # lo pendiente queda en pausas_tuya.json
 
         threading.Thread(target=vigilar, daemon=True, name="reactivar-solo").start()
 
