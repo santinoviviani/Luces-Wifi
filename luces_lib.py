@@ -2,7 +2,7 @@ import colorsys, json, math, os, re, subprocess, sys, time
 
 import tinytuya
 
-from horarios import HorariosIlegibles
+from horarios import MODOS_CON_BLANCO, HorariosIlegibles
 
 CARPETA = os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
@@ -95,6 +95,9 @@ class LuzMagic:
     blanco = False  # solo color
     tiene_color = True
     tiene_horarios = True  # sus 6 horarios se leen en la sección Horarios
+    # Pausar: la Magic Home no tiene "desactivado" que flux_led respete, así que la copia
+    # queda en la app (pausados.py). Tuya, más adelante, usará el activado de su nube (True).
+    pausa_en_luz = False
 
     def __init__(self, nombre, ip, falta=None):
         self.nombre = nombre
@@ -190,7 +193,9 @@ class LuzMagic:
         """Solo lee: los 6 horarios (bytes crudos) y el reloj del controlador.
 
         Usa la API de Python de flux_led y no la línea de comandos. No escribe
-        horarios ni pone en hora. Devuelve {"crudos": [bytes, ...], "reloj": datetime o None}.
+        horarios ni pone en hora. Devuelve {"crudos": [bytes, ...], "reloj": datetime o None,
+        "protocolo": el de flux_led (para simular un envío sin mandarlo),
+        "admite_blanco": si el controlador informa canal blanco}.
         """
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
@@ -205,6 +210,10 @@ class LuzMagic:
                     or not hasattr(protocolo, "construct_get_timers")):
                 raise HorariosIlegibles("Este controlador no informa horarios")
             reloj = luz.getClock()
+            try:
+                admite_blanco = bool(set(luz.color_modes) & MODOS_CON_BLANCO)
+            except Exception:
+                admite_blanco = False  # sin dato: no se ofrece blanco
             # Lo mismo que hace getTimers(), pero guardando los bytes tal cual vinieron
             # (para interpretarlos sin adivinar y, más adelante, para el respaldo)
             respuesta = luz._send_and_read_with_retry(
@@ -221,7 +230,28 @@ class LuzMagic:
         largo = protocolo.timer_len
         crudos = [bytes(respuesta[2 + i * largo:2 + (i + 1) * largo])
                   for i in range(protocolo.timer_count)]
-        return {"crudos": crudos, "reloj": reloj}
+        return {"crudos": crudos, "reloj": reloj, "protocolo": protocolo, "admite_blanco": admite_blanco}
+
+    def mandar_horarios(self, lista):
+        """Escribe los 6 horarios con sendTimers() de flux_led. Solo manda: no lee ni verifica.
+
+        Recibe objetos LedTimer y le pasa a sendTimers una copia de la lista (la
+        librería cambia la lista que recibe). Los controles, el respaldo y la
+        verificación los hace quien llama (servidor.py).
+        """
+        if not self.ip:
+            raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        from flux_led import WifiLedBulb
+
+        luz = None
+        try:
+            luz = WifiLedBulb(self.ip, timeout=5)
+            luz.sendTimers(list(lista))
+        except Exception:
+            raise NoResponde()
+        finally:
+            if luz is not None:
+                luz.close()
 
     def poner_en_hora(self):
         """Pone el reloj del controlador con la hora de la compu y lo vuelve a leer.
@@ -258,6 +288,10 @@ class LuzMagic:
 
 class LuzTuya:
     tiene_color = True
+    # Horarios: se leen por la nube de Tuya (nube_tuya.py), solo lectura. tiene_horarios
+    # queda para los de la Magic Home (editar, pausar, respaldos); estos van aparte.
+    horarios_nube = True
+    pausa_en_luz = True  # nada de la pausa de la Magic Home (pausados.py) se les aplica
 
     def __init__(self, nombre, nombre_json, version, blanco=False):
         self.nombre = nombre
@@ -266,6 +300,12 @@ class LuzTuya:
         with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
         self.datos = (d["id"], d["ip"], d["key"])
+
+    def leer_horarios_nube(self):
+        """Los horarios de esta luz en la nube de Tuya ("result" crudo). Solo lee.
+        Usa el ID que ya se cargó de devices.json; nunca lo devuelve a la pantalla."""
+        import nube_tuya
+        return nube_tuya.leer_horarios(self.datos[0])
 
     def _nuevo(self):
         dev = tinytuya.BulbDevice(*self.datos)

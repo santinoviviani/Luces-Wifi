@@ -4,7 +4,15 @@
       "Read(./devices.json)",
       "Edit(./devices.json)",
       "Read(./snapshot.json)",
-      "Read(./estado_luces.json)"
+      "Read(./estado_luces.json)",
+      "Read(//**/horarios_pausados.json)",
+      "Edit(//**/horarios_pausados.json)",
+      "Read(~/AppData/Roaming/LucesWifi/horarios_pausados.json)",
+      "Edit(~/AppData/Roaming/LucesWifi/horarios_pausados.json)",
+      "Read(//**/tuya_nube.json)",
+      "Edit(//**/tuya_nube.json)",
+      "Read(~/AppData/Roaming/LucesWifi/tuya_nube.json)",
+      "Edit(~/AppData/Roaming/LucesWifi/tuya_nube.json)"
     ]
   }
 }

@@ -9,7 +9,13 @@
 </head>
 <body>
   <header class="barra">
-    <h1>Luces WiFi</h1>
+    <h1>
+      <svg class="marca" viewBox="0 0 24 24" aria-hidden="true">
+        <circle class="nucleo" cx="12" cy="14" r="4.6"/>
+        <path class="rayos" d="M12 3.2v2.4M4.6 6.6l1.7 1.7M19.4 6.6l-1.7 1.7M2.8 14h2.4M18.8 14h2.4"/>
+      </svg>
+      <span class="titulo-barra">Luces WiFi</span>
+    </h1>
     <div class="barra-derecha">
       <button id="boton-deshacer" class="boton-barra" disabled title="Nada para deshacer" aria-label="Deshacer">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
@@ -30,7 +36,7 @@
 
     <div class="contenido">
     <section aria-labelledby="t-luces">
-      <div class="titulo-seccion"><h2 id="t-luces">Luces</h2></div>
+      <div class="titulo-seccion"><h2 id="t-luces" class="titulo-grande">Luces</h2></div>
       <div id="luces" class="grilla"></div>
     </section>
 
@@ -56,8 +62,8 @@
         </h2>
         <button id="leer-horarios" class="boton" hidden>Leer de nuevo</button>
       </div>
+      <p id="aviso-pausados-vencidos" class="aviso error-horarios" role="alert" hidden></p>
       <div id="horarios-cuerpo" hidden>
-        <p class="ayuda-seccion">Los horarios guardados en cada luz. Por ahora solo se pueden ver.</p>
         <div id="horarios" class="horarios"></div>
       </div>
     </section>
@@ -141,6 +147,77 @@
       </div>
     </form>
   </dialog>
+
+  <!-- Editar un horario: por ahora solo "Revisar" (relee y simula; no escribe nada en la luz) -->
+  <dialog id="dialogo-horario" class="dialogo dialogo-ancho">
+    <form method="dialog" id="form-horario">
+      <h3 id="horario-titulo">Editar horario</h3>
+      <p id="horario-antes" class="ayuda-dialogo"></p>
+      <div class="campo">
+        <span>Hora (24 horas)</span>
+        <div class="hora-campos">
+          <input id="h-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
+          <b>:</b>
+          <input id="h-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto">
+        </div>
+      </div>
+      <fieldset class="campo">
+        <legend>Días</legend>
+        <div id="h-dias" class="dias-editar"></div>
+      </fieldset>
+      <fieldset class="campo">
+        <legend>Acción</legend>
+        <div id="h-accion" class="segmento"></div>
+      </fieldset>
+      <div id="h-campos-color" class="campo campos-accion">
+        <label class="fila-control"><span>Color</span><input id="h-color" type="color"></label>
+        <label class="fila-control"><span>Brillo</span><input id="h-brillo" type="range" min="1" max="100"><output id="h-brillo-valor"></output></label>
+      </div>
+      <p id="h-ayuda-como-estaba" class="ayuda-dialogo" hidden>Prende sin mandar color ni blanco: con qué color
+        o modo prende lo decide el controlador.</p>
+      <div id="h-campos-blanco" class="campo campos-accion">
+        <label class="fila-control"><span>Blanco cálido</span><input id="h-nivel" type="range" min="1" max="100"><output id="h-nivel-valor"></output></label>
+      </div>
+      <p id="horario-error" class="error" role="alert"></p>
+      <div id="horario-resultado" class="resultado-revision"></div>
+      <div class="botones">
+        <span class="espacio"></span>
+        <button type="button" id="horario-cerrar" class="boton">Cerrar</button>
+        <button type="submit" id="horario-revisar" class="boton principal">Revisar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Solo aparece si algo frena apagar o reactivar un horario (o hay que confirmar un borrado) -->
+  <dialog id="dialogo-pausa" class="dialogo dialogo-ancho">
+    <h3 id="pausa-titulo">No se pudo pausar</h3>
+    <p id="pausa-ayuda" class="ayuda-dialogo"></p>
+    <p id="pausa-error" class="error" role="alert"></p>
+    <div id="pausa-resultado" class="resultado-revision"></div>
+    <div class="botones">
+      <span class="espacio"></span>
+      <button type="button" id="pausa-cerrar" class="boton">Cerrar</button>
+      <button type="button" id="pausa-seguir" class="boton principal" hidden>Seguir</button>
+    </div>
+  </dialog>
+
+  <!-- Restaurar desde un respaldo: guardado y desactivado (no se muestra). Va a ir en un
+       menú de configuración; para reconectarlo ver conectarRestaurar() en app.js. -->
+  <template id="restaurar-guardado">
+  <dialog id="dialogo-restaurar" class="dialogo dialogo-ancho">
+    <h3 id="restaurar-titulo">Restaurar desde un respaldo</h3>
+    <p class="ayuda-dialogo">Cada respaldo guarda cómo estaban los 6 lugares justo antes de un cambio.
+      Elegí uno para ver qué pasaría: no se manda nada hasta que confirmes.</p>
+    <p id="restaurar-total" class="aviso"></p>
+    <div id="restaurar-lista" class="lista-respaldos"></div>
+    <p id="restaurar-error" class="error" role="alert"></p>
+    <div id="restaurar-resultado" class="resultado-revision"></div>
+    <div class="botones">
+      <span class="espacio"></span>
+      <button type="button" id="restaurar-cerrar" class="boton">Cerrar</button>
+    </div>
+  </dialog>
+  </template>
 
   <script src="/app.js"></script>
 </body>

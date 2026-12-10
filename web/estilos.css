@@ -1,41 +1,60 @@
 :root {
-  --verde: #41d27b;
-  --rojo: #ff5c5c;
-  --ambar: #ffb627;
-  --gris: #8d8d93;
-  --radio: 22px;
-  /* cristal: desenfoque y saturación de lo que hay detrás */
-  --desenfoque: blur(20px) saturate(160%);
+  /* colores de sistema de iOS (modo oscuro) */
+  --verde: #30d158;
+  --rojo: #ff453a;
+  --ambar: #ff9f0a;
+  --gris: #8e8e93;
+  --radio: 24px;
+  --radio-chico: 14px;
+  /* materiales: cuánto desenfocan lo que hay detrás (como los de iOS) */
+  --desenfoque: blur(28px) saturate(180%);
+  --desenfoque-grueso: blur(40px) saturate(190%);
+  /* líneas finas de iOS (0,5 px) */
+  --linea: rgba(255, 255, 255, 0.09);
+  --linea-fuerte: rgba(255, 255, 255, 0.14);
+  /* sombras por altura: 1 tarjeta, 2 flotante, 3 diálogo */
+  --sombra-1: 0 1px 2px rgba(0, 0, 0, 0.22), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --sombra-2: 0 2px 6px rgba(0, 0, 0, 0.25), 0 14px 32px rgba(0, 0, 0, 0.32);
+  --sombra-3: 0 4px 12px rgba(0, 0, 0, 0.3), 0 30px 70px rgba(0, 0, 0, 0.5);
+  /* curvas: la de las hojas de iOS (sin rebote) y un resorte con rebote leve */
+  --suave: cubic-bezier(0.32, 0.72, 0, 1);
+  --resorte: linear(0, 0.157, 0.438 10%, 0.698 16%, 0.866 22%, 0.96 28%, 1.012 35%, 1.03 42%,
+                    1.028 50%, 1.012 62%, 1.002 75%, 1);
   /* duraciones */
-  --rapido: 130ms;
-  --medio: 220ms;
+  --rapido: 180ms;
+  --medio: 360ms;
+  --lento: 520ms;
   color-scheme: dark;
 }
 
 /* ---------- paletas ----------
    La paleta se elige en web/index.html, en el atributo data-paleta de <html>.
-   Cada una define: fondo (tres tonos y dos manchas de luz), texto, vidrio y acento. */
+   Cada una define: fondo (tres tonos y dos manchas de luz), texto, vidrio y acento.
+   Basadas en los grises de iOS: #1c1c1e, #2c2c2e y negro. */
 
 :root[data-paleta="grafito-azul"] {
-  --fondo-1: #23262b; --fondo-2: #1a1c20; --fondo-3: #131417;
-  --mancha-1: rgba(74, 128, 255, 0.16); --mancha-2: rgba(130, 96, 255, 0.09);
-  --texto: #eef1f5; --tenue: #98a0ac;
-  --vidrio: rgba(52, 57, 66, 0.42); --vidrio-fuerte: rgba(34, 37, 43, 0.82); --vidrio-barra: rgba(26, 28, 32, 0.62);
-  --acento: #4c8dff; --acento-texto: #0b1424;
+  --fondo-1: #1c1c1f; --fondo-2: #111113; --fondo-3: #050506;
+  --mancha-1: rgba(10, 132, 255, 0.10); --mancha-2: rgba(94, 92, 230, 0.07);
+  --texto: #f5f5f7; --tenue: #8e8e93; --secundario: #aeaeb2;
+  --vidrio: rgba(44, 44, 48, 0.58); --vidrio-fuerte: rgba(30, 30, 33, 0.86); --vidrio-barra: rgba(18, 18, 20, 0.72);
+  --relleno: rgba(118, 118, 128, 0.24); --relleno-suave: rgba(118, 118, 128, 0.14);
+  --acento: #0a84ff; --acento-texto: #ffffff;
 }
 :root[data-paleta="grafito-verde"] {
-  --fondo-1: #222829; --fondo-2: #191e1f; --fondo-3: #121516;
-  --mancha-1: rgba(40, 196, 176, 0.14); --mancha-2: rgba(60, 130, 210, 0.08);
-  --texto: #edf3f2; --tenue: #93a4a2;
-  --vidrio: rgba(48, 60, 61, 0.42); --vidrio-fuerte: rgba(31, 38, 39, 0.82); --vidrio-barra: rgba(24, 29, 30, 0.62);
-  --acento: #2fc4b2; --acento-texto: #06201d;
+  --fondo-1: #1b1e1e; --fondo-2: #101313; --fondo-3: #040606;
+  --mancha-1: rgba(48, 209, 188, 0.09); --mancha-2: rgba(10, 132, 255, 0.06);
+  --texto: #f3f6f5; --tenue: #8b9593; --secundario: #acb5b3;
+  --vidrio: rgba(42, 48, 48, 0.58); --vidrio-fuerte: rgba(28, 32, 32, 0.86); --vidrio-barra: rgba(16, 19, 19, 0.72);
+  --relleno: rgba(118, 128, 126, 0.24); --relleno-suave: rgba(118, 128, 126, 0.14);
+  --acento: #30d1bc; --acento-texto: #04201c;
 }
 :root[data-paleta="calida"] {
-  --fondo-1: #2a2623; --fondo-2: #201d1a; --fondo-3: #171513;
-  --mancha-1: rgba(232, 160, 90, 0.12); --mancha-2: rgba(190, 110, 95, 0.08);
-  --texto: #f4efe9; --tenue: #a99f95;
-  --vidrio: rgba(66, 59, 53, 0.42); --vidrio-fuerte: rgba(41, 37, 33, 0.84); --vidrio-barra: rgba(32, 29, 26, 0.62);
-  --acento: #e0a458; --acento-texto: #2a1a06;
+  --fondo-1: #211e1b; --fondo-2: #151311; --fondo-3: #070605;
+  --mancha-1: rgba(255, 159, 10, 0.08); --mancha-2: rgba(255, 105, 97, 0.05);
+  --texto: #f6f2ed; --tenue: #9a928a; --secundario: #b8afa6;
+  --vidrio: rgba(50, 45, 41, 0.58); --vidrio-fuerte: rgba(34, 30, 27, 0.86); --vidrio-barra: rgba(20, 18, 16, 0.72);
+  --relleno: rgba(128, 120, 112, 0.24); --relleno-suave: rgba(128, 120, 112, 0.14);
+  --acento: #ff9f0a; --acento-texto: #2a1700;
 }
 
 /* Colores del degradé de una tarjeta prendida, registrados para poder animarlos */
@@ -43,6 +62,7 @@
 @property --luz-base { syntax: "<color>"; inherits: false; initial-value: transparent; }
 @property --luz-oscuro { syntax: "<color>"; inherits: false; initial-value: transparent; }
 @property --nivel { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@property --intensidad { syntax: "<number>"; inherits: true; initial-value: 1; }
 
 * { box-sizing: border-box; }
 
@@ -53,7 +73,10 @@ body {
   isolation: isolate;
   color: var(--texto);
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  letter-spacing: -0.005em;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* Fondo fijo en su propia capa: al hacer scroll no se vuelve a pintar */
@@ -63,35 +86,33 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(60vmax 45vmax at 12% 8%, var(--mancha-1), transparent 70%),
-    radial-gradient(55vmax 45vmax at 92% 85%, var(--mancha-2), transparent 70%),
+    radial-gradient(70vmax 50vmax at 10% -10%, var(--mancha-1), transparent 70%),
+    radial-gradient(60vmax 50vmax at 95% 110%, var(--mancha-2), transparent 70%),
     linear-gradient(160deg, var(--fondo-1) 0%, var(--fondo-2) 55%, var(--fondo-3) 100%);
   pointer-events: none;
 }
 
 button { font: inherit; color: inherit; }
 
-/* ---------- cristal "liquid glass" ----------
-   Vidrio translúcido con desenfoque del fondo, reflejo arriba, sombra interior
-   sutil, sombra exterior difusa y un borde con degradé (más claro arriba). El
-   borde es una capa ::before recortada con máscara a 1px. */
+/* ---------- materiales (como los de iOS) ----------
+   Vidrio translúcido con desenfoque del fondo, una sola sombra por altura y un
+   borde fino (0,5 px) apenas más claro arriba, donde "pega la luz". El borde es
+   una capa ::before recortada con máscara. */
 
 .tarjeta, .dialogo, .etiqueta-flotante, .aviso-flotante {
   -webkit-backdrop-filter: var(--desenfoque);
   backdrop-filter: var(--desenfoque);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),   /* reflejo en el borde de arriba */
-    inset 0 -10px 24px rgba(0, 0, 0, 0.12),    /* sombra interior abajo */
-    0 2px 6px rgba(0, 0, 0, 0.16),
-    0 14px 34px rgba(0, 0, 0, 0.26);           /* sombra exterior difusa */
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.1), var(--sombra-1);
 }
+.etiqueta-flotante, .aviso-flotante { box-shadow: var(--sombra-2); }
+.dialogo { -webkit-backdrop-filter: var(--desenfoque-grueso); backdrop-filter: var(--desenfoque-grueso); box-shadow: var(--sombra-3); }
 .tarjeta::before, .dialogo::before, .etiqueta-flotante::before, .aviso-flotante::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.07) 45%, rgba(255, 255, 255, 0.12));
+  padding: 0.5px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05) 40%, rgba(255, 255, 255, 0.07));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -112,21 +133,20 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   min-height: 52px;
   /* el contenido alineado con el de la página (máximo 1120px) */
   padding: 0 max(32px, calc((100% - 1120px) / 2 + 36px));
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent), var(--vidrio-barra);
-  -webkit-backdrop-filter: var(--desenfoque);
-  backdrop-filter: var(--desenfoque);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.22);
+  background: var(--vidrio-barra);
+  -webkit-backdrop-filter: var(--desenfoque-grueso);
+  backdrop-filter: var(--desenfoque-grueso);
+  box-shadow: inset 0 -0.5px 0 var(--linea-fuerte);
 }
-.barra h1 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
-/* marca chica con el color de acento de la paleta */
-.barra h1::before {
-  content: "";
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--acento);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acento) 22%, transparent), 0 0 12px color-mix(in srgb, var(--acento) 60%, transparent);
-}
+.barra h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+/* Como en iOS: el nombre chico de la barra aparece recién cuando el título grande
+   ("Luces") se va hacia arriba (app.js pone .compacta en <body>). La marca queda siempre. */
+.barra h1 .titulo-barra { opacity: 0; transform: translateY(6px); transition: opacity var(--medio) var(--suave), transform var(--medio) var(--suave); }
+body.compacta .barra h1 .titulo-barra { opacity: 1; transform: none; }
+/* marca: un punto de luz con el acento de la paleta y tres rayos */
+.marca { width: 26px; height: 26px; flex: none; stroke-width: 1.9; color: var(--acento); }
+.marca .nucleo { fill: var(--acento); stroke: none; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--acento) 80%, transparent)); }
+.marca .rayos { opacity: 0.75; }
 .barra-derecha { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .etiqueta {
   margin: 0;
@@ -152,12 +172,15 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
 }
 .titulo-seccion h2 {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--tenue);
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--texto);
 }
+/* título grande de la página (como los "large titles" de iOS) */
+.titulo-seccion h2.titulo-grande { font-size: 34px; font-weight: 700; letter-spacing: -0.025em; }
+.titulo-seccion:has(.titulo-grande) { margin-top: 22px; }
 
 .redondo {
   display: grid;
@@ -167,13 +190,15 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, currentColor 16%, transparent);
+  background: var(--relleno-suave);
+  color: var(--acento);
   cursor: pointer;
   flex: none;
-  transition: background var(--rapido), transform var(--rapido);
+  transition: background var(--rapido) var(--suave), transform var(--medio) var(--resorte);
 }
-.redondo:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
-.redondo:active { transform: scale(0.94); }
+.redondo:hover { background: var(--relleno); }
+.redondo:active { transform: scale(0.9); transition-duration: 90ms; }
+.tarjeta .redondo { color: inherit; }
 .redondo:disabled { opacity: 0.35; cursor: default; }
 .redondo svg { width: 20px; height: 20px; }
 
@@ -311,24 +336,41 @@ main.disposicion {
   --luz-claro: var(--vidrio);
   --luz-base: var(--vidrio);
   --luz-oscuro: var(--vidrio);
+  --halo: transparent;
   position: relative;
   border-radius: var(--radio);
   /* reflejo suave arriba sobre el color (vidrio si está apagada, el de la luz si está prendida) */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 40%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 38%),
     linear-gradient(180deg, var(--luz-claro) 0%, var(--luz-base) 55%, var(--luz-oscuro) 100%);
   color: var(--texto);
-  transition: --luz-claro var(--medio) ease, --luz-base var(--medio) ease, --luz-oscuro var(--medio) ease,
-              color var(--medio);
+  transition: --luz-claro var(--lento) var(--suave), --luz-base var(--lento) var(--suave),
+              --luz-oscuro var(--lento) var(--suave), color var(--medio) var(--suave),
+              box-shadow var(--lento) var(--suave), transform var(--medio) var(--resorte);
 }
-.tarjeta.prendida { color: var(--texto-luz); }
+/* Apagada: mate y un poco hundida (sombra interior arriba, sin brillo) */
+.tarjeta:not(.prendida) {
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.06), inset 0 8px 20px -14px rgba(0, 0, 0, 0.6), var(--sombra-1);
+}
+/* Prendida: la luz "sale" de la tarjeta. Un halo de su color, más fuerte cuanto
+   más brillo (--intensidad de 0 a 1, lo pone app.js), y un reflejo cálido arriba. */
+.tarjeta.prendida {
+  color: var(--texto-luz);
+  --halo: color-mix(in srgb, var(--luz-base) calc(18% + var(--intensidad) * 42%), transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -16px 32px -18px rgba(0, 0, 0, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.18),
+    0 12px calc(26px + var(--intensidad) * 28px) -6px var(--halo),
+    0 0 calc(10px + var(--intensidad) * 40px) -6px var(--halo);
+}
 .tarjeta.sin-respuesta .desplegable-dentro { opacity: 0.35; }
 
 .tarjeta h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 16.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -382,21 +424,21 @@ input[type="range"] {
   color: inherit;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 8px;
-  border-radius: 4px;
-  background: color-mix(in srgb, currentColor 22%, transparent);
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 20%, transparent);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   margin-top: -8px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
-  transition: transform var(--rapido), opacity var(--rapido);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 3px 8px rgba(0, 0, 0, 0.3), 0 1px 1px rgba(0, 0, 0, 0.16);
+  transition: transform var(--medio) var(--resorte), opacity var(--rapido);
 }
-input[type="range"]:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.15); }
 input[type="range"]::-moz-range-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, currentColor 22%, transparent); }
 input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff; }
 input[type="range"].temperatura::-webkit-slider-runnable-track { background: linear-gradient(90deg, #ffae55, #fff1dc 50%, #c9dcff); }
@@ -415,7 +457,7 @@ input[type="range"].sin-dato::-webkit-slider-thumb { opacity: 0; }
 input[type="range"].sin-dato::-moz-range-thumb { opacity: 0; }
 input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opacity: 0.5; }
 
-.control { display: grid; gap: 2px; }
+.control { display: grid; gap: 2px; padding: 2px 0; }
 .control-titulo {
   display: flex;
   justify-content: space-between;
@@ -426,23 +468,25 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 /* selector Blanco / Color */
 .segmento {
   display: flex;
-  padding: 3px;
-  border-radius: 12px;
-  background: color-mix(in srgb, currentColor 13%, transparent);
+  padding: 2px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .segmento button {
   flex: 1;
   padding: 6px 4px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
-  font-size: 13.5px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background var(--rapido), transform var(--rapido);
+  transition: background var(--medio) var(--suave), box-shadow var(--medio) var(--suave), transform var(--medio) var(--resorte);
 }
-.segmento button:active:not(:disabled) { transform: scale(0.96); }
+.segmento button:active:not(:disabled) { transform: scale(0.95); transition-duration: 90ms; }
 .segmento button[aria-pressed="true"] {
-  background: color-mix(in srgb, currentColor 20%, transparent);
+  background: color-mix(in srgb, currentColor 24%, transparent);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
   font-weight: 600;
 }
 .segmento button:disabled { cursor: default; }
@@ -457,37 +501,55 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 }
 
 .luz { display: flex; flex-direction: column; }
-.luz-cuerpo { display: flex; flex-direction: column; gap: 12px; padding: 18px; flex: 1; }
-.luz-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.luz-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.luz-cuerpo { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 16px 18px; flex: 1; }
+.luz-cabeza { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+/* nombre arriba (lo primero que se lee), estado chico abajo */
+.luz-texto { display: grid; gap: 1px; min-width: 0; }
+.luz-estado {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--secundario);
+  transition: color var(--medio) var(--suave);
+}
+.tarjeta.prendida .luz-estado { color: color-mix(in srgb, var(--texto-luz) 72%, transparent); }
+.est-no-responde, .est-error { color: var(--rojo) !important; }
+.est-consultando { animation: titila 1.4s ease-in-out infinite; }
 /* cerrada, la sección no deja hueco abajo (compensa el espacio entre filas) */
 .luz-cuerpo > .desplegable:not(.abierta) { margin-top: -12px; }
 
+/* Botón de prender y apagar. Apagada: gris mate con el dibujo tenue.
+   Prendida: del color de la luz, con brillo propio y los "destellos" del dibujo. */
 .icono {
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--color-icono, #4a4a4f);
-  color: var(--texto-icono, #f3f3f4);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 0 0 2px rgba(255, 255, 255, 0.25);
+  background: var(--relleno);
+  color: var(--secundario);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
   cursor: pointer;
   flex: none;
-  transition: background var(--medio), color var(--medio), box-shadow var(--rapido), filter var(--rapido),
-              transform var(--rapido), opacity var(--medio);
+  transition: background var(--lento) var(--suave), color var(--lento) var(--suave), box-shadow var(--lento) var(--suave),
+              filter var(--rapido), transform var(--medio) var(--resorte), opacity var(--medio);
 }
-/* Es el botón de prender y apagar: resalte suave al pasar el mouse y escala al apretar */
-.icono:hover:not(:disabled) {
-  filter: brightness(1.08);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 0 0 2px rgba(255, 255, 255, 0.45),
-              0 0 0 4px rgba(255, 255, 255, 0.14);
+.prendida .icono {
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--color-icono, #fff) 70%, #fff), var(--color-icono, #fff) 70%);
+  color: var(--texto-icono, #2a2419);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.35),
+              0 4px 18px -2px color-mix(in srgb, var(--color-icono, #fff) calc(30% + var(--intensidad) * 50%), transparent);
 }
-.icono:active:not(:disabled) { transform: scale(0.94); }
+.icono:hover:not(:disabled) { filter: brightness(1.1); }
+.icono:active:not(:disabled) { transform: scale(0.88); transition-duration: 90ms; }
 .icono:disabled { opacity: 0.35; cursor: default; }
-.icono svg { width: 26px; height: 26px; }
+.icono svg { width: 24px; height: 24px; stroke-width: 1.8; }
+.icono-luz .puntos circle { fill: currentColor; stroke: none; opacity: 0.45; transition: opacity var(--lento) var(--suave); }
+.icono-luz .destello { opacity: 0; transition: opacity var(--lento) var(--suave); }
+.prendida .icono-luz .puntos circle, .prendida .icono-luz .destello { opacity: 1; }
 
 /* ---------- brillo: nivel de la tarjeta ----------
    Arrastrar la tarjeta hacia los costados cambia el brillo (app.js). La capa
@@ -552,14 +614,14 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentColor 11%, transparent);
   cursor: pointer;
   flex: none;
-  transition: background var(--rapido), transform var(--rapido);
+  transition: background var(--rapido) var(--suave), transform var(--medio) var(--resorte);
 }
-.flecha:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
-.flecha:active { transform: scale(0.94); }
-.flecha svg { width: 18px; height: 18px; transition: transform var(--medio) ease; }
+.flecha:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.flecha:active { transform: scale(0.88); transition-duration: 90ms; }
+.flecha svg { width: 16px; height: 16px; stroke-width: 2.4; transition: transform var(--lento) var(--resorte); }
 .flecha[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 /* La altura se anima pasando la fila de la grilla de 0fr a 1fr. Cerrada, el
@@ -569,7 +631,8 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   grid-template-rows: 0fr;
   margin-top: -10px;
   opacity: 0;
-  transition: grid-template-rows var(--medio) ease, margin-top var(--medio) ease, opacity var(--medio) ease;
+  transition: grid-template-rows var(--lento) var(--suave), margin-top var(--lento) var(--suave),
+              opacity var(--medio) var(--suave);
 }
 .desplegable.abierta { grid-template-rows: 1fr; margin-top: 0; opacity: 1; }
 .desplegable-dentro {
@@ -586,10 +649,11 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 /* ---------- tarjeta de grupo ---------- */
 
 .grupos { display: grid; gap: 16px; }
-.grupo { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px 18px; }
-.grupo-fila { display: flex; align-items: center; gap: 12px; }
+.grupo { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.grupo-fila { display: flex; align-items: center; gap: 14px; }
 .grupo-nombre { flex: 1; min-width: 0; }
-.grupo-luces { margin: 3px 0 0; font-size: 13.5px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo-luces { margin: 1px 0 0; font-size: 13.5px; font-weight: 500; color: var(--secundario); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo.prendida .grupo-luces { color: color-mix(in srgb, var(--texto-luz) 72%, transparent); }
 .grupo-vacio { margin: 0 4px; color: var(--tenue); }
 
 /* ---------- diálogo de grupo ---------- */
@@ -599,18 +663,31 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   padding: 24px;
   border: 0;
   border-radius: var(--radio);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 40%), var(--vidrio-fuerte);
+  background: var(--vidrio-fuerte);
   color: var(--texto);
 }
-.dialogo::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(3px); }
-.dialogo h3 { margin: 0 0 18px; font-size: 20px; font-weight: 600; }
+.dialogo::backdrop { background: rgba(0, 0, 0, 0.45); -webkit-backdrop-filter: blur(14px) saturate(120%); backdrop-filter: blur(14px) saturate(120%); }
+.dialogo h3 { margin: 0 0 16px; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-size: 20px; font-weight: 650; letter-spacing: -0.015em; }
+/* Abrir: crece desde un poco más grande con fundido (alerta de iOS). Cerrar: se achica y se va. */
+.dialogo {
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity var(--rapido) var(--suave), transform var(--medio) var(--suave),
+              overlay var(--medio) allow-discrete, display var(--medio) allow-discrete;
+}
+.dialogo[open] { opacity: 1; transform: none; transition: opacity var(--medio) var(--suave), transform var(--lento) var(--resorte),
+                                                         overlay var(--medio) allow-discrete, display var(--medio) allow-discrete; }
+@starting-style { .dialogo[open] { opacity: 0; transform: scale(1.08); } }
+.dialogo::backdrop { opacity: 0; transition: opacity var(--medio) var(--suave), overlay var(--medio) allow-discrete, display var(--medio) allow-discrete; }
+.dialogo[open]::backdrop { opacity: 1; }
+@starting-style { .dialogo[open]::backdrop { opacity: 0; } }
 .campo { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
-.campo span, .campo legend { padding: 0; font-size: 12.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tenue); }
+.campo span, .campo legend { padding: 0 2px; font-size: 13px; font-weight: 500; color: var(--tenue); }
 .campo input[type="text"] {
   padding: 11px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 0;
   border-radius: 12px;
-  background: rgba(20, 20, 23, 0.6);
+  background: var(--relleno-suave);
   color: var(--texto);
   font: inherit;
   font-size: 16px;
@@ -621,9 +698,9 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--relleno-suave);
   cursor: pointer;
   font-size: 16px;
 }
@@ -635,19 +712,24 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .error { min-height: 20px; margin: 0 0 8px; color: var(--rojo); font-size: 14px; }
 .botones { display: flex; align-items: center; gap: 10px; }
 .espacio { flex: 1; }
+/* Botones en tres niveles, como en iOS: principal (relleno con el acento),
+   secundario (tintado: fondo gris y texto del acento) y peligro (texto rojo). */
 .boton {
   padding: 10px 18px;
   border: 0;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--relleno-suave);
+  color: var(--acento);
   cursor: pointer;
   font-size: 15px;
-  transition: background var(--rapido), transform var(--rapido);
+  font-weight: 500;
+  transition: background var(--rapido) var(--suave), filter var(--rapido), transform var(--medio) var(--resorte);
 }
-.boton:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
-.boton.principal:hover:not(:disabled) { background: color-mix(in srgb, var(--acento) 85%, #fff); }
-.boton:active:not(:disabled) { transform: scale(0.96); }
-.boton.principal { background: var(--acento); color: var(--acento-texto); font-weight: 600; }
+.boton:hover:not(:disabled) { background: var(--relleno); }
+.boton.principal:hover:not(:disabled) { background: var(--acento); filter: brightness(1.12); }
+.boton:active:not(:disabled) { transform: scale(0.96); transition-duration: 90ms; }
+.boton.principal { background: var(--acento); color: var(--acento-texto); font-weight: 600;
+                   box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--acento) 60%, transparent); }
 .boton.peligro { background: transparent; color: var(--rojo); padding-left: 4px; }
 .boton:disabled { opacity: 0.5; cursor: default; }
 
@@ -666,6 +748,8 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   .mood.aplicando .mood-boton::after { animation: none !important; border-color: var(--acento); }
   .redondo:active, .flecha:active, .icono:active, .segmento button:active, .boton:active, .mood-boton:active .mood-circulo, .mood-mas,
   input[type="range"]:active::-webkit-slider-thumb { transform: none !important; }
+  .tarjeta, .escritura-ok, .dialogo, .dialogo[open] { animation: none !important; transform: none !important; }
+  .est-consultando { animation: none !important; }
 }
 
 /* ---------- pantallas chicas (para el celular, más adelante) ---------- */
@@ -744,24 +828,202 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .boton.chico { padding: 6px 12px; font-size: 13.5px; border-radius: 10px; }
 .ayuda-dialogo { margin: 0 0 14px; color: var(--tenue); font-size: 14.5px; line-height: 1.45; }
 #reloj-diferencia { color: var(--texto); }
+
+/* ---------- editor de horario ---------- */
+
+.dialogo-ancho { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+.hora-campos { display: flex; align-items: center; gap: 8px; }
+.hora-campos input {
+  width: 72px;
+  padding: 9px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(20, 20, 23, 0.6);
+  color: var(--texto);
+  font: inherit;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.hora-campos input:focus { outline: 2px solid var(--acento); border-color: transparent; }
+.dias-editar { display: flex; gap: 6px; flex-wrap: wrap; }
+.dia-boton {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--tenue);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dia-boton[aria-pressed="true"] { background: var(--acento); color: var(--acento-texto); }
+.campos-accion[hidden] { display: none; }
+.fila-control { display: grid; grid-template-columns: 110px 1fr 48px; align-items: center; gap: 12px; }
+.fila-control span { font-size: 14px; letter-spacing: normal; text-transform: none; color: var(--texto); }
+.fila-control input[type="color"] { width: 56px; height: 34px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fila-control output { font-size: 13.5px; color: var(--tenue); text-align: right; font-variant-numeric: tabular-nums; }
+
+.resultado-revision:empty { display: none; }
+.resultado-revision { margin: 0 0 14px; }
+.resultado-revision h4 { margin: 4px 0 6px; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--tenue); }
+.tabla-revision { min-width: 520px; font-size: 13.5px; }
+.tabla-revision tr.cambia td { background: color-mix(in srgb, var(--acento) 10%, transparent); }
+.tabla-revision tr.borra td { background: color-mix(in srgb, var(--ambar) 12%, transparent); }
+.tabla-revision tr.sin-cambio td { color: var(--tenue); }
+.tabla-revision.solo-cambios tr.sin-cambio { display: none; }
+.interruptor-fila { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+/* Interruptor de iOS: 51 × 31, perilla blanca con sombra, verde al estar activo */
+.interruptor {
+  position: relative;
+  flex: none;
+  width: 51px;
+  height: 31px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--relleno);
+  cursor: pointer;
+  transition: background var(--medio) var(--suave);
+}
+.interruptor i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform var(--lento) var(--resorte), width var(--rapido) var(--suave);
+}
+.interruptor[aria-checked="true"] { background: var(--verde); }
+.interruptor[aria-checked="true"] i { transform: translateX(20px); }
+/* al apretar la perilla se estira un poco, como en iOS */
+.interruptor:active:not(:disabled) i { width: 33px; }
+.interruptor[aria-checked="true"]:active:not(:disabled) i { transform: translateX(14px); }
+.interruptor:disabled { opacity: 0.4; cursor: not-allowed; }
+.interruptor:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.motivo-interruptor { display: block; margin-top: 2px; font-size: 12px; }
+.detalle-pausa { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ambar); }
+/* Pausar desde la fila: el interruptor apagado y las dos opciones al lado */
+.opciones-pausa {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 6px 8px;
+  white-space: nowrap;
+}
+.opciones-pausa .interruptor { grid-row: span 2; }
+.tabla-horarios td:nth-child(4) { min-width: 150px; }
+.opciones-pausa .boton { animation: aparece-opcion var(--medio) var(--resorte) both; }
+.opciones-pausa .boton:last-child { animation-delay: 40ms; }
+@keyframes aparece-opcion { from { opacity: 0; transform: translateX(-6px) scale(0.94); } }
+.trabajando { color: var(--tenue); font-size: 13.5px; }
+.ruedita {
+  width: 16px; height: 16px; flex: none;
+  border: 2px solid var(--relleno); border-top-color: var(--secundario); border-radius: 50%;
+  animation: gira 0.8s linear infinite;
+}
+@keyframes gira { to { transform: rotate(360deg); } }
+/* Pausados en la tabla: atenuados, en su lugar o como fila extra */
+
+/* Un horario apagado se ve como una luz apagada: gris y mate, sin color */
+.tabla-horarios tr td { transition: color var(--medio) var(--suave); }
+.tabla-horarios tr.apagado td { color: var(--tenue); }
+.tabla-horarios tr.apagado .muestra,
+.tabla-horarios tr.apagado .dia.on { filter: grayscale(1); opacity: 0.45; transition: filter var(--medio), opacity var(--medio); }
+.tabla-horarios tr.apagado .hora { font-weight: 500; }
+.estado-pausa { display: block; margin-top: 3px; font-size: 12.5px; color: var(--secundario); }
+.estado-pausa small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--tenue); }
+.estado-pausa .reloj-luz { display: inline; margin: 0; cursor: help; }
+/* Tuya (solo lectura): sin columna Lugar ni Editar, la tabla puede ser más angosta */
+.tabla-horarios.tabla-tuya { min-width: 380px; }
+.tabla-horarios.tabla-tuya td:nth-child(4) { min-width: 0; }
+.tabla-horarios.tabla-tuya td:first-child, .tabla-horarios.tabla-tuya th:first-child { color: inherit; }
+/* La columna Lugar, discreta */
+.tabla-horarios th.lugar, .tabla-horarios td.lugar { font-size: 11.5px; color: var(--tenue); opacity: 0.7; }
+/* "2 lugares libres", en una sola línea al final */
+.tabla-horarios tr.libres td { width: auto; padding: 10px 12px; font-size: 13.5px; color: inherit; }
+.tabla-horarios tr.libres .boton { margin-left: 10px; }
+.lista-respaldos { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; margin: 0 0 12px; }
+.respaldo-item {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--texto) 6%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.respaldo-item:hover { background: color-mix(in srgb, var(--texto) 10%, transparent); }
+.respaldo-item.elegido { box-shadow: inset 0 0 0 2px var(--acento); }
+.respaldo-item.danado { cursor: default; color: var(--tenue); }
+.respaldo-item.danado span { display: block; margin-top: 4px; }
+.respaldo-item .tenue { color: var(--tenue); }
+.respaldo-lugares { margin: 6px 0 0; padding-left: 18px; color: var(--tenue); font-size: 13px; }
+.aviso-restaurar {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ambar) 14%, transparent);
+  font-size: 14px;
+}
+.otros-iguales { margin: 8px 0 0; color: var(--tenue); font-size: 13.5px; }
+.enlace {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acento);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bloqueo {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: var(--radio-chico);
+  background: color-mix(in srgb, var(--rojo) 14%, transparent);
+  font-size: 14px;
+}
+.bloqueo p { margin: 6px 0 0; }
+.bloqueo ul { margin: 4px 0 0; padding-left: 20px; font-variant-numeric: tabular-nums; }
+.borrados { margin: 10px 0 0; color: var(--ambar); font-size: 14px; }
+.confirmar-escritura { display: grid; gap: 10px; justify-items: start; margin-top: 4px; }
+.confirmar-escritura .boton { white-space: normal; text-align: left; }
+.escritura-ok {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: var(--radio-chico);
+  background: color-mix(in srgb, var(--verde) 14%, transparent);
+  animation: entrada var(--lento) var(--resorte) both;
+  font-size: 14px;
+}
+.cambio-pedido { margin: 0 0 12px; font-size: 14.5px; line-height: 1.5; }
+.nota-simulacion { margin: 10px 0 0; color: var(--tenue); font-size: 13.5px; }
 .error-horarios { color: var(--rojo); opacity: 1; }
 
 /* en ventana angosta la tabla se desliza dentro de su tarjeta (no corre toda la página) */
 .tabla-desliza { overflow-x: auto; }
 .tabla-horarios { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 14.5px; }
 .tabla-horarios th {
-  padding: 6px 10px;
+  padding: 6px 12px;
   text-align: left;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--tenue);
 }
-.tabla-horarios td { padding: 9px 10px; border-top: 1px solid rgba(255, 255, 255, 0.07); vertical-align: middle; }
+/* filas como las listas agrupadas de iOS: separadas por una línea fina */
+.tabla-horarios td { padding: 11px 12px; border-top: 0.5px solid var(--linea-fuerte); vertical-align: middle; }
+.tabla-horarios tbody tr { transition: background var(--rapido) var(--suave); }
+.tabla-horarios tbody tr:hover td { background: rgba(255, 255, 255, 0.025); }
 .tabla-horarios td:first-child, .tabla-horarios th:first-child { width: 1%; white-space: nowrap; color: var(--tenue); }
 .tabla-horarios .hora { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.tabla-horarios .lugar-vacio td { color: var(--tenue); }
 .tenue { color: var(--tenue); }
 .no-interpretado { color: var(--ambar); }
 
@@ -775,7 +1037,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   font-size: 11.5px;
   font-weight: 600;
   color: var(--tenue);
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--relleno-suave);
 }
 .dia.on { color: var(--acento-texto); background: var(--acento); }
 .una-vez { white-space: nowrap; }
@@ -793,3 +1055,18 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   .tabla-horarios { font-size: 13.5px; }
   .tabla-horarios td, .tabla-horarios th { padding: 7px 6px; }
 }
+
+/* ---------- entrada ----------
+   Al abrir la app (o una sección) las tarjetas suben un poco y aparecen, una tras
+   otra. Solo cuando la tarjeta es nueva: redibujar no la vuelve a animar. */
+@keyframes entrada { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+.grilla > .tarjeta, .grupos > .tarjeta, .horarios > .tarjeta {
+  animation: entrada var(--lento) var(--suave) both;
+  animation-delay: calc(var(--orden, 0) * 45ms);
+}
+.grilla > :nth-child(2), .grupos > :nth-child(2), .horarios > :nth-child(2) { --orden: 1; }
+.grilla > :nth-child(3), .grupos > :nth-child(3), .horarios > :nth-child(3) { --orden: 2; }
+.grilla > :nth-child(4) { --orden: 3; }
+.grilla > :nth-child(5) { --orden: 4; }
+.grilla > :nth-child(6) { --orden: 5; }
+.grilla > :nth-child(n + 7) { --orden: 6; }
