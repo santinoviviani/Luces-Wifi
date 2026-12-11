@@ -51,7 +51,8 @@ class HorariosIlegibles(Exception):
 
 
 def porcentaje(byte):
-    return utils.byteToPercent(byte)
+    # Redondeado (flux_led trunca: el 1 % se guarda como 2 y volvería como 0 %)
+    return round(max(0, min(255, byte)) * 100 / 255)
 
 
 def texto_dias(mascara):
@@ -203,8 +204,17 @@ def nombre_byte(i, largo):
     return NOMBRES_BYTES.get(i, "?")
 
 
-def validar_nuevo(datos, admite_blanco):
-    """Lo que manda la pantalla, revisado. Devuelve un dict limpio o tira ValueError."""
+# Amanecer y atardecer (con_fade). Resultado en la Cama real (pruebas A y B de escribir_fade_magic.py): este controlador RGB no ejecuta
+# amanecer ni atardecer (no prendió estando apagada ni cambió estando prendida en rojo). La Cama queda
+# sin fade; este código queda guardado, sin conectar a la app ni a la pantalla.
+FADE_MINUTOS = range(1, 61)  # amanecer y atardecer: de 1 a 60 minutos (el byte llega a 255)
+
+
+def validar_nuevo(datos, admite_blanco, con_fade=False):
+    """Lo que manda la pantalla, revisado. Devuelve un dict limpio o tira ValueError.
+
+    `con_fade`: acepta también "amanecer" y "atardecer" (todavía solo para simular y para
+    los scripts de prueba; las rutas de la app no lo pasan, así que los rechazan)."""
     if not isinstance(datos, dict):
         raise ValueError("Horario inválido")
     try:
@@ -235,6 +245,17 @@ def validar_nuevo(datos, admite_blanco):
         if not (isinstance(nivel, int) and 1 <= nivel <= 100):
             raise ValueError("El blanco va de 1 a 100")
         nuevo["nivel"] = nivel
+    elif con_fade and nuevo["accion"] in ("amanecer", "atardecer"):
+        minutos, inicio, fin = datos.get("minutos"), datos.get("brillo_inicial"), datos.get("brillo_final")
+        if not (isinstance(minutos, int) and minutos in FADE_MINUTOS):
+            raise ValueError(f"Los minutos van de {FADE_MINUTOS.start} a {FADE_MINUTOS.stop - 1}")
+        if not all(isinstance(x, int) and 0 <= x <= 100 for x in (inicio, fin)):
+            raise ValueError("El brillo va de 0 a 100")
+        if nuevo["accion"] == "amanecer" and not inicio < fin:
+            raise ValueError("En un amanecer el brillo final tiene que ser mayor que el inicial")
+        if nuevo["accion"] == "atardecer" and not inicio > fin:
+            raise ValueError("En un atardecer el brillo final tiene que ser menor que el inicial")
+        nuevo.update(minutos=minutos, brillo_inicial=inicio, brillo_final=fin)
     elif nuevo["accion"] not in ("apagar", "como_estaba"):
         raise ValueError("Acción inválida")
     return nuevo
@@ -255,6 +276,13 @@ def armar_timer(nuevo, largo):
         t.setModeWarmWhite(nuevo["nivel"])
     elif nuevo["accion"] == "como_estaba":
         t.setModeDefault()  # prende sin color: el controlador decide cómo
+    elif nuevo["accion"] in ("amanecer", "atardecer"):
+        # Las funciones de flux_led (bytes 8 a 11: código, minutos, brillo inicial y final),
+        # pero sin el brillo final copiado en el byte del blanco cálido (byte 12): flux_led
+        # lo copia y, al releer, lo toma por blanco. Queda en 0, como en los demás modos.
+        armar = t.setModeSunrise if nuevo["accion"] == "amanecer" else t.setModeSunset
+        armar(nuevo["brillo_inicial"], nuevo["brillo_final"], nuevo["minutos"])
+        t.warmth_level = 0
     else:
         t.setModeTurnOff()
     return t

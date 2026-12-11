@@ -8,6 +8,9 @@ Uso (un dato por vez):
 
   python escribir_sueno_tuya.py Velador --dato sueno --plan 2 --hora 04:00
 
+  python escribir_sueno_tuya.py Velador --dato despertar --agregar-prueba
+  python escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba
+
   --reenviar-igual  manda de vuelta exactamente el valor que tiene hoy el dato, sin cambios.
   --restaurar       manda el valor guardado en una captura de capturas_sueno/.
   --plan N con UN campo: --hora HH:MM, --dias lun,mar (o todos), --transicion MIN, --tono 0-360,
@@ -28,6 +31,19 @@ Pasos, en orden:
   5. Relee por la nube (hasta RELECTURAS veces) y dice si coincide; si no, qué bytes difieren
      y cómo volver con --restaurar.
 Solo sleep_mode y wakeup_mode: rhythm_mode nunca se manda. Nunca muestra claves, IDs ni IPs.
+
+--agregar-prueba (solo despertar, por ahora): prueba si la lámpara acepta un cuarto plan.
+  Hoy hay 3 despertares: manda los 3 idénticos byte a byte más un plan de prueba DESACTIVADO
+  (byte de activado en 00: nunca se dispara), fácil de reconocer: domingo, 03:33 (el pico),
+  transición de 5 min, no se apaga sola, con el color del plan 1. La cantidad de la cabecera
+  pasa de 3 a 4. Se niega si no hay exactamente 3 planes o si ya hay un plan de prueba.
+--quitar-prueba: saca el plan de prueba (lo busca por su contenido) y manda los demás tal cual.
+Antes de mandar, en los dos: el valor leído de la nube (sin el plan de prueba) tiene que
+coincidir con la captura más reciente de tus planes reales: la captura «actual» (byte a byte;
+otra con --referencia NOMBRE) o, si no hay, capturas_sueno/conocidos.json (cantidad de planes, y
+días, inicio y transición de cada uno). Si difiere, o si no hay con qué comparar, frena y lo muestra.
+Al releer comprueba que el plan de prueba siga desactivado: si quedó activo, lo avisa en grande y
+dice cómo apagarlo. El segundo plan de sueño y un despertar activo son pruebas aparte.
 """
 import argparse
 import base64
@@ -156,6 +172,110 @@ def cambiar_campo(actual, dp, numero, campo, texto, es_real):
     if len(nuevo) != len(actual) or any(i not in posiciones for i in distintos):
         raise Freno("Error interno: el valor armado cambia más que el campo pedido. No mando nada.")
     return nuevo, posiciones
+
+
+# ---------- plan de prueba (--agregar-prueba / --quitar-prueba) ----------
+
+PRUEBA = {"dias": 0x01, "paso": 1, "hora": 3, "minuto": 33, "duracion": 0}  # domingo, 03:33, 5 min, no se apaga
+
+
+def es_plan_de_prueba(p):
+    """El plan de prueba se reconoce por su contenido (sin mirar el activado ni el color)."""
+    return all(p.get(k) == v for k, v in PRUEBA.items())
+
+
+def armar_plan_prueba(actual, dp):
+    """Los 12 bytes del plan de prueba: desactivado, con el color (bytes 5 a 10) del plan 1."""
+    cab, tam = lst.FORMA[dp]
+    plan1 = actual[cab:cab + tam]
+    b = bytes([0x00, PRUEBA["dias"], PRUEBA["paso"], PRUEBA["hora"], PRUEBA["minuto"]]) + plan1[5:11] + \
+        bytes([PRUEBA["duracion"]])
+    if len(b) != tam or b[0] != 0x00:
+        raise Freno("Error interno: el plan de prueba no salió con 12 bytes y desactivado. No mando nada.")
+    return b
+
+
+def sin_plan_de_prueba(b, dp):
+    """(valor sin los planes de prueba, cuántos había). La cabecera baja en la misma cantidad."""
+    cab, tam = lst.FORMA[dp]
+    lista = lst.planes(b, cab, tam)
+    if lista is None:
+        raise Freno("El valor actual no encaja con el formato confirmado. No mando nada.")
+    quedan = [b[cab + k * tam: cab + (k + 1) * tam] for k, p in enumerate(lista) if not es_plan_de_prueba(p)]
+    return bytes(b[:cab - 1]) + bytes([len(quedan)]) + b"".join(quedan), len(lista) - len(quedan)
+
+
+def agregar_prueba(actual, dp):
+    cab, tam = lst.FORMA[dp]
+    lista = lst.planes(actual, cab, tam)
+    if lista is None:
+        raise Freno("El valor actual no encaja con el formato confirmado. No mando nada.")
+    if any(es_plan_de_prueba(p) for p in lista):
+        raise Freno("Ya hay un plan de prueba (domingo 03:33). Para sacarlo: --quitar-prueba. No mando nada.")
+    if len(lista) != 3:
+        raise Freno(f"Hay {len(lista)} plan(es) de despertar y la prueba es pasar de 3 a 4. No mando nada.")
+    nuevo = bytes(actual[:cab - 1]) + bytes([len(lista) + 1]) + bytes(actual[cab:]) + armar_plan_prueba(actual, dp)
+    # Control: los 3 planes de hoy quedan idénticos byte a byte y en su lugar
+    if nuevo[cab:len(actual)] != actual[cab:] or nuevo[:cab - 1] != actual[:cab - 1]:
+        raise Freno("Error interno: el valor armado cambia algún plan de hoy. No mando nada.")
+    return nuevo
+
+
+def controlar_referencia(dp, valor, referencia):
+    """El valor (sin el plan de prueba) tiene que coincidir con tus planes reales. Si no: Freno."""
+    ruta = lst.buscar_captura(referencia)
+    if ruta is not None:
+        guardado, archivo = valor_de_captura(ruta, dp)
+        if guardado != valor:
+            lineas = diferencias(dp, guardado, valor)
+            raise Freno(f"El valor de la nube no coincide con la captura «{archivo}» (tus planes reales). "
+                        "No mando nada. Bytes que difieren (captura → nube):\n" + "\n".join(lineas) +
+                        "\nSi el cambio es tuyo (por ejemplo en SmartLife), guardá una captura nueva con "
+                        f"python leer_sueno_tuya.py Velador --guardar \"{referencia}\" y volvé a correr esto.")
+        print(f"Comparado con la captura «{archivo}»: coincide byte a byte.")
+        return
+    conocidos = lst.leer_conocidos().get(lst.DATOS[dp])
+    if not conocidos:
+        raise Freno(f"No hay una captura «{referencia}» ni planes de {lst.PLANES[dp]} en conocidos.json para "
+                    "comparar, y no quiero escribir sobre un valor que no sé si cambió. Guardá una con: "
+                    f"python leer_sueno_tuya.py Velador --guardar \"{referencia}\" (solo lee) y volvé a correr esto.")
+    cab, tam = lst.FORMA[dp]
+    lista = lst.planes(valor, cab, tam) or []
+    tipo = lst.PLANES[dp]
+    problemas = []
+    if len(lista) != len(conocidos):
+        problemas.append(f"    la nube tiene {len(lista)} plan(es) y conocidos.json, {len(conocidos)}")
+    sin_par = [c.get("nombre") or f"conocido {i}" for i, c in enumerate(conocidos, 1)
+               if not any(es_plan_conocido(p, tipo, [c]) for p in lista)]
+    for nombre in sin_par:
+        problemas.append(f"    «{nombre}» de conocidos.json no coincide con ningún plan de la nube "
+                         "(días, inicio y transición)")
+    if problemas:
+        raise Freno("El valor de la nube no coincide con conocidos.json (tus planes reales). No mando nada:\n"
+                    + "\n".join(problemas))
+    print(f"Comparado con conocidos.json: los {len(lista)} planes coinciden (días, inicio y transición).")
+
+
+def avisar_si_prueba_activa(dp, b):
+    """Si el plan de prueba quedó activo, avisa en grande y dice cómo apagarlo. Devuelve True si está activo."""
+    lista = lst.planes(b, *lst.FORMA[dp]) or []
+    activos = [k for k, p in enumerate(lista, 1) if es_plan_de_prueba(p) and p["activado"] != 0x00]
+    if not activos:
+        if any(es_plan_de_prueba(p) for p in lista):
+            print("Plan de prueba: sigue DESACTIVADO (byte de activado en 00), como se mandó.")
+        return False
+    raya = "!" * 72
+    print("\n" + raya)
+    print("!!" + " " * 68 + "!!")
+    print("!!     ATENCIÓN:  EL PLAN DE PRUEBA QUEDÓ  A C T I V O                  !!")
+    print("!!     (despertar del domingo a las 03:33: se va a disparar)            !!")
+    print("!!" + " " * 68 + "!!")
+    print(raya)
+    print(f"Está en el plan {', '.join(map(str, activos))}. Para apagarlo, cualquiera de estas:")
+    print("  1. En SmartLife: Velador → despertar → el del domingo 03:33 → apagalo (o borralo).")
+    print("  2. python escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba")
+    print(raya + "\n")
+    return True
 
 
 def negrita_disponible():
@@ -294,10 +414,15 @@ def main(argv=None):
     modo = ap.add_mutually_exclusive_group(required=True)
     modo.add_argument("--reenviar-igual", action="store_true", help="manda de vuelta el valor actual, sin cambios")
     modo.add_argument("--restaurar", metavar="CAPTURA", help="manda el valor guardado en esa captura")
+    modo.add_argument("--agregar-prueba", action="store_true",
+                      help="agrega un despertar de prueba DESACTIVADO como cuarto plan (prueba)")
+    modo.add_argument("--quitar-prueba", action="store_true", help="saca el plan de prueba")
     for campo, ayuda in (("hora", "HH:MM"), ("dias", "lun,mar,... o todos"), ("transicion", "minutos, de 5 en 5"),
                          ("tono", "0 a 360"), ("saturacion", "0 a 100"), ("brillo", "0 a 100 (el «valor»)")):
         modo.add_argument(f"--{campo}", metavar="VALOR", help=f"cambia solo ese campo del plan indicado ({ayuda})")
     ap.add_argument("--plan", type=int, help="número de plan a cambiar (con uno de los campos)")
+    ap.add_argument("--referencia", default="actual",
+                    help="captura de tus planes reales para comparar antes de mandar (por defecto «actual»)")
     ap.add_argument("--es-un-plan-real", action="store_true",
                     help="permite cambiar el plan 1 de sueño, un despertar o un plan de conocidos.json")
     args = ap.parse_args(argv)
@@ -306,6 +431,9 @@ def main(argv=None):
         ap.error(f"--{args.campo} necesita --plan N")
     if args.plan is not None and not args.campo:
         ap.error("--plan va con uno de los campos (--hora, --dias, --transicion, --tono, --saturacion, --brillo)")
+    if (args.agregar_prueba or args.quitar_prueba) and args.dato != "despertar":
+        ap.error("--agregar-prueba y --quitar-prueba son, por ahora, solo para --dato despertar "
+                 "(el segundo plan de sueño es una prueba aparte)")
 
     dp, codigo = DATOS[args.dato]
     luz = lst.buscar_luz(args.luz)
@@ -323,7 +451,8 @@ def enviar(args, luz, id_luz, dp, codigo):
     import nube_tuya
     from horarios_tuya import ErrorNube
     modo = ("reenviar igual" if args.reenviar_igual else "restaurar" if args.restaurar else
-            f"cambiar {NOMBRES_CAMPO[args.campo]} del plan {args.plan}")
+            "agregar el plan de prueba" if args.agregar_prueba else "quitar el plan de prueba" if args.quitar_prueba
+            else f"cambiar {NOMBRES_CAMPO[args.campo]} del plan {args.plan}")
     print(f"Luz: {luz.nombre} · dato: {codigo} ({dp}) · modo: {modo}")
 
     # El valor pedido se revisa antes de conectarse
@@ -357,6 +486,17 @@ def enviar(args, luz, id_luz, dp, codigo):
         nuevo, archivo = actual, None
         if lst.planes(actual, *lst.FORMA[dp]) is None:
             raise Freno("El valor actual no encaja con el formato confirmado. No mando nada.")
+    elif args.agregar_prueba or args.quitar_prueba:
+        archivo = None
+        base, cuantos = sin_plan_de_prueba(actual, dp)
+        if args.quitar_prueba and cuantos == 0:
+            mostrar_valor(dp, actual, "Valor actual")
+            print("No hay ningún plan de prueba (domingo 03:33): no hace falta quitar nada. No mando nada.")
+            return SALIDA_OK
+        if args.quitar_prueba and cuantos > 1:
+            raise Freno(f"Hay {cuantos} planes de prueba: esperaba uno. No mando nada; revisalo en SmartLife.")
+        controlar_referencia(dp, base, args.referencia)
+        nuevo = agregar_prueba(actual, dp) if args.agregar_prueba else base
     elif args.campo:
         nuevo, posiciones = cambiar_campo(actual, dp, args.plan, args.campo, getattr(args, args.campo),
                                           args.es_un_plan_real)
@@ -387,6 +527,11 @@ def enviar(args, luz, id_luz, dp, codigo):
     mostrar_valor(dp, nuevo, "Voy a mandar")
     if args.reenviar_igual:
         print("    (es exactamente el valor que tiene hoy, sin cambios)")
+    if args.agregar_prueba:
+        print("    (los planes 1 a 3 son los de hoy, idénticos byte a byte; el 4 es el de prueba,")
+        print("     DESACTIVADO: byte de activado en 00. La cabecera pasa de 3 a 4.)")
+    if args.quitar_prueba:
+        print("    (los planes de hoy sin el de prueba, idénticos byte a byte; la cabecera baja en 1)")
     print()
     if input(f"Escribí {PALABRA} para mandarlo: ").strip() != PALABRA:
         print("No mandé nada.")
@@ -427,11 +572,20 @@ def enviar(args, luz, id_luz, dp, codigo):
     distintos = sum(1 for i in range(max(len(nuevo), len(leido)))
                     if i >= len(nuevo) or i >= len(leido) or nuevo[i] != leido[i])
     print(f"Bytes que difieren de lo esperado: {distintos}")
+    if args.agregar_prueba or args.quitar_prueba:
+        activo = avisar_si_prueba_activa(dp, leido)
+        if args.quitar_prueba and sin_plan_de_prueba(leido, dp)[1] == 0:
+            print("Plan de prueba: ya no está.")
+        if activo:
+            incierto = True
     if leido == nuevo:
         print("Relectura: coincide con lo que mandé.")
         if args.reenviar_igual:
             print("Ojo: como mandé el mismo valor que había, la relectura no prueba que la lámpara lo haya aplicado.")
         print("Revisá en SmartLife que los planes se vean como esperabas.")
+        if args.agregar_prueba:
+            print("En SmartLife, en despertar, tendría que aparecer un cuarto plan: domingo, 03:33, apagado.")
+            print(f"Para sacarlo: python escribir_sueno_tuya.py {luz.nombre} --dato despertar --quitar-prueba")
         print(f"Si algo no está bien, para volver a como estaba: {volver}")
         return SALIDA_OTRO if incierto else SALIDA_OK
     print("Relectura: NO coincide con lo que mandé. Bytes que difieren (mandado → leído):")
