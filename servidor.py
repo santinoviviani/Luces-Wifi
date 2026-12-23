@@ -7,7 +7,8 @@ Más adelante, para abrirla desde el celular, alcanzaría con escuchar en la IP 
 compu en vez de 127.0.0.1 y pedir un PIN: el control por código secreto (X-Token)
 ya está pensado para eso. Por ahora no se hace.
 """
-import argparse, datetime, os, secrets, sys, tempfile, threading, time
+import argparse, copy, datetime, os, secrets, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask, jsonify, request
 
@@ -28,11 +29,15 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         carpeta_respaldos = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_respaldos")
         ruta_pausados = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_pausados.json")
         ruta_pausas_tuya = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_pausas_tuya.json")
+        ruta_programaciones = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_programaciones.json")
+        if os.path.exists(ruta_programaciones):
+            os.remove(ruta_programaciones)  # las luces de la demo arrancan de cero: esto también
     else:
         archivo_grupos = archivo_moods = None
         carpeta_respaldos = None  # respaldos_horarios/ (en el .gitignore)
         ruta_pausados = None  # %APPDATA%\\LucesWifi\\horarios_pausados.json (fuera del repo)
         ruta_pausas_tuya = None  # %APPDATA%\\LucesWifi\\pausas_tuya.json (fuera del repo)
+        ruta_programaciones = None  # %APPDATA%\\LucesWifi\\programaciones.json (fuera del repo)
 
     import luces_lib
     import horarios
@@ -41,9 +46,11 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     import horarios_tuya
     import planes_tuya
     import pausas_tuya
+    import programaciones
     import base64
     ruta_pausados = ruta_pausados or pausados.ruta_por_defecto()
     ruta_pausas_tuya = ruta_pausas_tuya or pausas_tuya.ruta_por_defecto()
+    ruta_programaciones = ruta_programaciones or programaciones.ruta_por_defecto()
     if espera_nube is None:
         espera_nube = 0.3 if demo else 4  # segundos entre mandar a la nube y cada relectura
     from grupos import Grupos, accion_grupo
@@ -1592,6 +1599,402 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return "ok"
 
     app.reactivar_horarios_nube_vencidos = reactivar_horarios_nube_vencidos
+
+    # ---------- programaciones de varias luces ----------
+    # Un mismo horario simple en varias luces. Cada luz lo guarda y lo ejecuta sola; acá se
+    # anota qué horario puso la app en cada una (programaciones.json). «Revisar» lee todas las
+    # luces sin escribir; «guardar» escribe de a una, con los mismos resguardos que un horario
+    # suelto: candado, releer, comparar huella, respaldo, mandar una vez y verificar. Si una
+    # falla, las demás siguen: queda anotado qué falta, y se puede reintentar o deshacer.
+
+    CANDADO_PROG = threading.Lock()  # una programación por vez
+    DESHACER_P = {}  # id → qué se hizo en cada luz (se pierde al cerrar la app)
+
+    class NoSePuede(Exception):
+        """Algo frena esta luz (el texto es para la pantalla). No se escribió nada en ella."""
+
+    def tipo_prog(luz):
+        if getattr(luz, "horarios_nube", False):
+            return "tuya"
+        return "magic" if getattr(luz, "tiene_horarios", False) else None
+
+    def planear_magic(luz, leido, pieza, deseo, otras, lugar_elegido):
+        """Qué hacer en una Magic Home ya leída. deseo None = sacar el horario. No escribe."""
+        crudos, protocolo = [bytes(c) for c in leido["crudos"]], leido["protocolo"]
+        propios = [bytes.fromhex(c) for c in (pieza or {}).get("contenidos", [])]
+        lugar = next((k for k, c in enumerate(crudos, 1) if c in propios), None)
+        p = {"huella": horarios.huella(crudos), "leido": leido, "contenido": None, "plan": None, "pisa": None,
+             "elegir": None, "desfase": horarios.reloj(leido["reloj"], datetime.datetime.now())}
+        if propios:
+            # Si está pausado en la app, volvería solo aunque acá se cambie o se saque
+            try:
+                pausadas = pausados.de_luz(ruta_pausados, luz.nombre)[1]
+            except (OSError, pausados.PausadosIlegibles):
+                raise NoSePuede("No se pudo leer qué horarios están apagados en la app.")
+            if any(bytes.fromhex(e["crudo"]) in propios for e in pausadas):
+                raise NoSePuede("Su horario está apagado en la app: prendelo primero en el bloque de la luz.")
+        if deseo is None:
+            if lugar is None:
+                return {**p, "hace": "nada", "nota": "Su horario ya no estaba en la luz."}
+            p.update(hace="sacar", plan=horarios.simular_borrar(crudos, lugar, protocolo))
+            p["copia"] = lambda: horarios.lista_de_respaldo(p["plan"]["objetivo"])
+        else:
+            nuevo = horarios.validar_nuevo(
+                {"hora": int(deseo["hora"][:2]), "minuto": int(deseo["hora"][3:]), "dias": deseo["dias"],
+                 "accion": "como_estaba" if deseo["prender"] else "apagar"}, False)
+            crudo = bytes(horarios.armar_timer(nuevo, protocolo.timer_len).toBytes())
+            p["contenido"] = crudo.hex().upper()
+            if (crudos[lugar - 1] == crudo if lugar else crudo in crudos and p["contenido"] not in otras):
+                return {**p, "hace": "nada", "nota": "" if lugar else "Ya tenía un horario igual: se usa ese."}
+            p["hace"] = "cambiar" if lugar else "crear"
+            if lugar is None:
+                lugar = next((k for k, c in enumerate(crudos, 1) if horarios.es_vacio_limpio(c)), None)
+            if lugar is None:
+                # Sin lugar libre: se elige cuál reemplazar (nunca uno de otra programación)
+                p["elegir"] = [horarios.interpretar(c, k) for k, c in enumerate(crudos, 1)
+                               if c.hex().upper() not in otras]
+                if not p["elegir"]:
+                    raise NoSePuede("No hay lugar libre: los 6 son de otras programaciones.")
+                if lugar_elegido not in [h["lugar"] for h in p["elegir"]]:
+                    return p  # falta elegir
+                lugar = lugar_elegido
+                p["pisa"] = horarios.interpretar(crudos[lugar - 1], lugar)
+            p["plan"] = horarios.simular(crudos, lugar, nuevo, protocolo)
+            p["copia"] = lambda: horarios.lista_para_enviar(crudos, lugar, nuevo, protocolo.timer_len)
+            if not p["plan"]["bloqueos"] and crudo not in p["plan"]["esperados"]:
+                raise NoSePuede("El horario no quedaría como se pidió.")
+        if p["plan"]["bloqueos"]:
+            b = p["plan"]["bloqueos"][0]
+            raise NoSePuede((f"Lugar {b['lugar']}: " if b.get("lugar") else "") + b["motivo"] + ".")
+        return p
+
+    def planear_tuya(luz, lista, pieza, deseo, otras):
+        """Qué hacer en una Tuya con la lista ya leída (como planear_magic). No escribe."""
+        ahora = datetime.datetime.now()
+        propios = (pieza or {}).get("contenidos", [])
+        h = next((x for x in lista if horarios_tuya.contenido(x) in propios), None)
+        if h is not None:
+            horarios_tuya.buscar(lista, lista.index(h))  # ErrorHorario si la nube no dio su ID
+        p = {"huella": horarios_tuya.huella(lista), "contenido": None, "pasos": [], "antes": h, "cuerpo": None,
+             "ids": {horarios_tuya.id_de(x) for x in lista}, "plan": None, "pisa": None, "elegir": None}
+        if deseo is None:
+            if h is None:
+                return {**p, "hace": "nada", "nota": "Su horario ya no estaba en la luz."}
+            return {**p, "hace": "sacar", "pasos": pasos_borrar(luz, horarios_tuya.id_de(h))}
+        zona = horarios_tuya.zona(lista)
+        if h is None:
+            cuerpo = horarios_tuya.cuerpo_nuevo(deseo, zona, ahora)
+            igual = next((x for x in lista if x.get("enable") is True and horarios_tuya.id_de(x)
+                          and horarios_tuya.coincide(x, cuerpo) and horarios_tuya.contenido(x) not in otras), None)
+            if igual is not None:
+                return {**p, "hace": "nada", "contenido": horarios_tuya.contenido(igual),
+                        "nota": "Ya tenía un horario igual: se usa ese."}
+            return {**p, "hace": "crear", "cuerpo": cuerpo, "contenido": horarios_tuya.contenido(cuerpo),
+                    "pasos": pasos_crear(luz, cuerpo, p["ids"])}
+        cuerpo = horarios_tuya.cuerpo_editado(h, deseo, zona, ahora)
+        p.update(cuerpo=cuerpo, contenido=horarios_tuya.contenido({**h, **cuerpo}))
+        if not horarios_tuya.coincide(h, cuerpo):  # editar también lo deja activo
+            return {**p, "hace": "cambiar", "pasos": pasos_editar(luz, cuerpo, False, None)}
+        if h.get("enable") is not True:
+            return {**p, "hace": "cambiar", "nota": "Estaba apagado: queda activo.",
+                    "pasos": pasos_estado(luz, horarios_tuya.id_de(h), True)}
+        return {**p, "hace": "nada"}
+
+    def planear(luz, pieza, deseo, otras, lugar):
+        """Lee la luz (con su candado tomado) y planea. Cualquier problema: NoSePuede."""
+        try:
+            if tipo_prog(luz) == "magic":
+                return planear_magic(luz, luz.leer_horarios(), pieza, deseo, otras, lugar)
+            return planear_tuya(luz, lista_nube(luz), pieza, deseo, otras)
+        except NoSePuede:
+            raise
+        except (Problema, ValueError) as e:  # ErrorHorario es un ValueError
+            raise NoSePuede(str(e))
+        except Exception as e:
+            raise NoSePuede(texto_falla(e)[0] + ".")
+
+    def pedido_prog(datos):
+        """(lista guardada, entrada o None, pedido o None si se borra, luces que participan)."""
+        try:
+            lista = programaciones.leer(ruta_programaciones)
+        except (OSError, programaciones.ProgramacionesIlegibles) as e:
+            raise Problema(f"No se pudo leer programaciones.json ({e}). No se cambió nada.", 500)
+        entrada = programaciones.buscar(lista, datos.get("id")) if datos.get("id") else None
+        if datos.get("id") and entrada is None:
+            raise Problema("Esa programación ya no está.", 404)
+        if datos.get("borrar") is True:
+            if entrada is None:
+                raise Problema("Falta decir qué programación borrar.", 400)
+            return lista, entrada, None, []
+        try:
+            pedido = programaciones.validar_pedido(datos)
+        except ValueError as e:
+            raise Problema(str(e), 400)
+        nombres_p = datos.get("luces")
+        if not isinstance(nombres_p, list) or not nombres_p or not all(isinstance(n, str) for n in nombres_p):
+            raise Problema("Elegí al menos una luz.", 400)
+        for n in nombres_p:
+            if n not in POR_NOMBRE or tipo_prog(POR_NOMBRE[n]) is None:
+                raise Problema(f"«{n}» no tiene horarios que se puedan programar.", 400)
+        return lista, entrada, pedido, nombres_p
+
+    def tareas_prog(lista, entrada, pedido, nombres_p):
+        """[(luz, pieza o None, deseo o None, contenidos de otras)]: primero las que participan."""
+        piezas = {p["luz"]: p for p in (entrada or {}).get("piezas", [])}
+        id_ = entrada["id"] if entrada else None
+        orden = [luz.nombre for luz in LUCES if luz.nombre in nombres_p]
+        # Las que se sacan; si nunca se llegó a mandar nada a esa luz, no hay nada que sacar
+        orden += [n for n, p in piezas.items() if n not in nombres_p and n in POR_NOMBRE and p["contenidos"]]
+        return [(POR_NOMBRE[n], piezas.get(n), pedido if n in nombres_p else None,
+                 programaciones.reclamados(lista, n, id_)) for n in orden]
+
+    def lugar_de(datos, nombre):
+        lugares = datos.get("lugares")
+        lugar = lugares.get(nombre) if isinstance(lugares, dict) else None
+        return lugar if isinstance(lugar, int) and not isinstance(lugar, bool) else None
+
+    def publica_prog(e):
+        # Nunca los contenidos: alcanza con el estado de cada luz
+        return {"id": e["id"], "hora": e["hora"], "dias": e["dias"], "prender": e["prender"],
+                "texto_dias": horarios.texto_dias(sum(bit for (bit, _, _), on in zip(horarios.DIAS, e["dias"]) if on)),
+                "luces": [{"nombre": p["luz"], "estado": p["estado"]} for p in e["piezas"]]}
+
+    def lista_publica_prog():
+        try:
+            lista, aviso = programaciones.leer(ruta_programaciones), None
+        except (OSError, programaciones.ProgramacionesIlegibles) as e:
+            lista, aviso = [], f"No se pudo leer programaciones.json ({e}). El archivo no se tocó."
+        return {"programaciones": sorted((publica_prog(e) for e in lista), key=lambda e: e["hora"]), "aviso": aviso}
+
+    @app.get("/api/programaciones")
+    def ver_programaciones():
+        return jsonify(habilitada=True, luces=[{"nombre": luz.nombre, "tipo": tipo_prog(luz)}
+                                               for luz in LUCES if tipo_prog(luz)], **lista_publica_prog())
+
+    @app.post("/api/programaciones/revisar")
+    def revisar_programacion():
+        # Lee todas las luces a la vez (cada una con su candado). No escribe nada.
+        datos = request.get_json(silent=True) or {}
+        try:
+            tareas = tareas_prog(*pedido_prog(datos))
+        except Problema as p:
+            return problema(p)
+
+        def revisar(tarea):
+            luz, pieza, deseo, otras = tarea
+            r = {"luz": luz.nombre, "sacar": deseo is None, "error": None}
+            try:
+                with CANDADOS[luz.nombre]:
+                    p = planear(luz, pieza, deseo, otras, lugar_de(datos, luz.nombre))
+            except NoSePuede as e:
+                return {**r, "error": str(e)}
+            r.update(hace=p["hace"], nota=p.get("nota", ""), huella=p["huella"], pisa=p["pisa"], elegir=p["elegir"],
+                     desfase=p.get("desfase"), huella_plan=(p["plan"] or {}).get("huella_plan"),
+                     **(otros_cambios(p["plan"]) if p["plan"] else {"corridos": [], "borrados": []}))
+            return r
+
+        with ThreadPoolExecutor(max_workers=max(1, len(tareas))) as ex:
+            return jsonify(luces=list(ex.map(revisar, tareas)))
+
+    def escribir_magic(luz, p, motivo):
+        """Manda el plan de una Magic Home. "" si quedó verificado, o qué pasó."""
+        r = respaldar_mandar_verificar(luz, p["leido"], p["plan"], p["copia"](), motivo, {},
+                                       antes_de_mandar=lambda _: p.update(mandado=True))
+        d = (r[0] if isinstance(r, tuple) else r).get_json()
+        if isinstance(r, tuple):
+            return d["error"]
+        return {"ok": "", "sin-cambios": "La luz no recibió el cambio: sigue como estaba.",
+                "distinto": "La luz quedó distinta de lo que se mandó.",
+                "sin-verificar": "Se mandó, pero no se pudo releer: no se sabe cómo quedó."}[d["estado"]]
+
+    def con_marca(pasos, p):
+        """Anota en p cuándo empezó a mandarse algo (antes de eso, la luz seguro sigue igual)."""
+        if pasos:
+            hacer = pasos[0].hacer
+
+            def primero():
+                p["mandado"] = True
+                hacer()
+            pasos[0].hacer = primero
+        return pasos
+
+    def escribir_pieza(luz, pieza, deseo, otras, lugar, visto):
+        """Escribe una luz (con su candado tomado). Devuelve (texto de la falla o "", plan o None)."""
+        if not isinstance(visto, dict) or not isinstance(visto.get("huella"), str):
+            return "No se pudo revisar: no se escribió nada.", None
+        try:
+            p = planear(luz, pieza, deseo, otras, lugar)
+        except NoSePuede as e:
+            return f"{e} No se escribió nada.", None
+        p["mandado"] = False
+        if p["huella"] != visto["huella"]:
+            return "Sus horarios cambiaron desde que se revisó. No se escribió nada.", None
+        if p["elegir"] is not None and p["plan"] is None:
+            return "Falta elegir qué horario reemplazar. No se escribió nada.", None
+        if p["plan"] and p["plan"]["huella_plan"] != visto.get("huella_plan"):
+            return "El resultado cambió desde que se revisó. No se escribió nada.", None
+        if p["hace"] == "nada":
+            return "", p
+        motivo = f"programacion {p['hace']}"
+        if tipo_prog(luz) == "magic":
+            return escribir_magic(luz, p, motivo), p
+        try:
+            lista = escribir_horario_nube(luz, visto["huella"], lambda _: con_marca(p["pasos"], p), motivo)
+        except Problema as e:
+            return str(e), p
+        if p["cuerpo"]:  # el contenido, tal como lo devolvió la nube
+            id_ = p["cuerpo"].get("timer_id")
+            h = next((x for x in lista if horarios_tuya.coincide(x, p["cuerpo"])
+                      and (horarios_tuya.id_de(x) == id_ if id_ else horarios_tuya.id_de(x) not in p["ids"])), None)
+            if h is not None:
+                p["contenido"] = horarios_tuya.contenido(h)
+        return "", p
+
+    @app.post("/api/programaciones/guardar")
+    def guardar_programacion():
+        # Escribe de a una luz. "vistos": lo que devolvió la revisión de cada una.
+        datos = request.get_json(silent=True) or {}
+        vistos = datos.get("vistos") if isinstance(datos.get("vistos"), dict) else {}
+        with CANDADO_PROG:
+            try:
+                lista, entrada, pedido, nombres_p = pedido_prog(datos)
+                tareas = tareas_prog(lista, entrada, pedido, nombres_p)
+            except Problema as p:
+                return problema(p)
+            previa = copy.deepcopy(entrada)
+            nueva = copy.deepcopy(entrada) if entrada else programaciones.nueva(pedido)
+            if pedido:
+                nueva.update(pedido)
+            # Antes de escribir se anota qué falta: si la app se corta a mitad, se puede seguir
+            piezas = {luz.nombre: {"luz": luz.nombre, "tipo": tipo_prog(luz),
+                                   "contenidos": list((pieza or {}).get("contenidos", [])),
+                                   "estado": "falta" if deseo else "sacar"} for luz, pieza, deseo, _ in tareas}
+
+            def anotar():
+                nueva["piezas"] = list(piezas.values())
+                programaciones.guardar(ruta_programaciones, nueva)
+
+            try:
+                anotar()  # (sin piezas, saca la programación del archivo)
+            except (OSError, programaciones.ProgramacionesIlegibles):
+                return error("No se pudo guardar programaciones.json: no se escribió nada en las luces.", 500)
+            resultados, hechos, sin_anotar = [], [], False
+            for luz, pieza, deseo, otras in tareas:
+                with CANDADOS[luz.nombre]:
+                    try:
+                        falla, p = escribir_pieza(luz, pieza, deseo, otras, lugar_de(datos, luz.nombre),
+                                                  vistos.get(luz.nombre))
+                    except Exception:
+                        falla, p = "Error inesperado: revisá los horarios de esta luz.", None
+                q = piezas[luz.nombre]
+                if not falla and deseo is None:
+                    del piezas[luz.nombre]
+                elif not falla:
+                    q.update(contenidos=[p["contenido"]], estado="ok")
+                elif p and p.get("mandado") and p["contenido"] and p["contenido"] not in q["contenidos"]:
+                    q["contenidos"].append(p["contenido"])  # no se sabe cuál de los dos quedó
+                if p and p.get("mandado"):
+                    hechos.append((luz.nombre, p))
+                resultados.append({"luz": luz.nombre, "ok": not falla, "texto": falla, "nota": (p or {}).get("nota", "")})
+                try:
+                    anotar()
+                except (OSError, programaciones.ProgramacionesIlegibles):
+                    sin_anotar = True
+            id_deshacer = None
+            if hechos and any(not r["ok"] for r in resultados):
+                id_deshacer = secrets.token_hex(6)
+                DESHACER_P[id_deshacer] = {"previa": previa, "nueva": copy.deepcopy(nueva), "hechos": hechos}
+            nota = "No se pudo actualizar programaciones.json: revisá los horarios de cada luz." if sin_anotar else ""
+            return jsonify(id=nueva["id"], resultados=resultados, deshacer=id_deshacer, nota=nota, **lista_publica_prog())
+
+    def deshacer_magic(luz, p):
+        antes = [bytes(c) for c in p["leido"]["crudos"]]
+        leido = luz.leer_horarios()
+        crudos = [bytes(c) for c in leido["crudos"]]
+        if crudos == antes:
+            return ""  # el cambio nunca llegó
+        if crudos != p["plan"]["esperados"]:
+            return "Sus horarios cambiaron después: no se tocó."
+        plan = horarios.simular_restaurar(crudos, antes, leido["protocolo"])
+        if plan["bloqueos"]:
+            return f"No se pudo volver atrás: {plan['bloqueos'][0]['motivo'].lower()}."
+        return escribir_magic(luz, {"leido": leido, "plan": plan, "copia": lambda: horarios.lista_de_respaldo(antes)},
+                              "deshacer programacion")
+
+    def deshacer_tuya(luz, p):
+        antes, cuerpo = p["antes"], p["cuerpo"]
+        motivo = "deshacer programacion"
+
+        def armar(lista):
+            if p["hace"] == "crear":
+                nuevos = [h for h in lista if horarios_tuya.id_de(h) not in p["ids"] and horarios_tuya.coincide(h, cuerpo)]
+                if len(nuevos) > 1:
+                    raise horarios_tuya.ErrorHorario("Hay más de un horario igual: no se tocó.")
+                return pasos_borrar(luz, horarios_tuya.id_de(nuevos[0])) if nuevos else []
+            id_, viejo = horarios_tuya.id_de(antes), horarios_tuya.cuerpo_de(antes)
+            h = por_id(lista, id_)
+            apagado = antes.get("enable") is False
+            if p["hace"] == "sacar":
+                if h is not None:
+                    return []  # nunca se borró
+                viejo.pop("timer_id")
+                return pasos_crear(luz, viejo, {horarios_tuya.id_de(x) for x in lista})
+            if h is None or not (horarios_tuya.coincide(h, cuerpo) or horarios_tuya.coincide(h, viejo)):
+                raise horarios_tuya.ErrorHorario("Su horario cambió después: no se tocó.")
+            if not horarios_tuya.coincide(h, viejo):
+                return pasos_editar(luz, viejo, apagado, None)
+            return pasos_estado(luz, id_, not apagado) if h.get("enable") is apagado else []
+
+        previos = {horarios_tuya.id_de(h) for h in lista_nube(luz)}
+        lista = escribir_horario_nube(luz, None, armar, motivo)
+        if p["hace"] == "sacar" and antes.get("enable") is False:
+            # Crear lo deja activo: si estaba apagado, se vuelve a apagar
+            for h in lista:
+                if horarios_tuya.id_de(h) not in previos:
+                    escribir_horario_nube(luz, None, lambda _, i=horarios_tuya.id_de(h): pasos_estado(luz, i, False), motivo)
+        return ""
+
+    @app.post("/api/programaciones/deshacer")
+    def deshacer_programacion():
+        # Después de una falla: vuelve cada luz a como estaba antes de guardar. Solo toca las
+        # que siguen como las dejó la app.
+        datos = request.get_json(silent=True) or {}
+        clave = datos.get("deshacer") if isinstance(datos.get("deshacer"), str) else ""
+        with CANDADO_PROG:
+            d = DESHACER_P.pop(clave, None)
+            if d is None:
+                return error("Ya no se puede deshacer desde acá: están los respaldos de cada luz.", 404)
+            previa, nueva = d["previa"], d["nueva"]
+            resultados, quedan = [], {}
+            for nombre, p in reversed(d["hechos"]):
+                luz = POR_NOMBRE[nombre]
+                with CANDADOS[nombre]:
+                    try:
+                        falla = (deshacer_magic if tipo_prog(luz) == "magic" else deshacer_tuya)(luz, p)
+                    except (Problema, ValueError) as e:
+                        falla = str(e)
+                    except Exception as e:
+                        falla = texto_falla(e)[0] + "."
+                resultados.append({"luz": nombre, "ok": not falla, "texto": falla, "nota": ""})
+                if falla:
+                    quedan[nombre] = [c for c in [p["contenido"]] if c]
+            # Lo que se anota: la programación de antes, con lo que no se pudo volver atrás
+            final = copy.deepcopy(previa) if previa else {**copy.deepcopy(nueva), "piezas": []}
+            en_previa = {x["luz"]: x for x in final["piezas"]}
+            for nombre, contenidos in quedan.items():
+                if nombre in en_previa:
+                    q = en_previa[nombre]
+                    q["estado"] = "falta"
+                    q["contenidos"] += [c for c in contenidos if c not in q["contenidos"]]
+                elif contenidos:
+                    final["piezas"].append({"luz": nombre, "tipo": tipo_prog(POR_NOMBRE[nombre]),
+                                            "contenidos": contenidos, "estado": "sacar"})
+            nota = ""
+            try:
+                programaciones.guardar(ruta_programaciones, final)
+            except (OSError, programaciones.ProgramacionesIlegibles):
+                nota = "No se pudo actualizar programaciones.json: revisá los horarios de cada luz."
+            return jsonify(resultados=resultados, nota=nota, **lista_publica_prog())
 
     @app.get("/api/horarios/pausados-vencidos")
     def pausados_vencidos():

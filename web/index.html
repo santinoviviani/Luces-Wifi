@@ -61,11 +61,12 @@
       <article class="tarjeta programacion-grupos" aria-labelledby="t-programacion-grupos">
         <div>
           <h3 id="t-programacion-grupos">Programación por grupos</h3>
-          <p class="tenue">Un mismo horario para todas las luces de un grupo.</p>
+          <p class="tenue">Un mismo horario para varias luces a la vez.</p>
         </div>
-        <button type="button" class="boton" disabled aria-describedby="pronto-grupos">
+        <button type="button" id="prog-nueva" class="boton" disabled aria-describedby="pronto-grupos">
           Armar programación <span id="pronto-grupos" class="etiqueta-pronto">Próximamente</span>
         </button>
+        <div id="prog-lista"></div>
       </article>
       <div id="horarios" class="horarios"></div>
     </section>
@@ -256,6 +257,52 @@
           <button type="button" id="hn-cancelar-cambio" class="boton">Cancelar</button>
           <button type="button" id="hn-confirmar-cambio" class="boton principal">Confirmar</button>
         </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Un mismo horario en varias luces: crear, editar y borrar -->
+  <dialog id="dialogo-prog" class="dialogo dialogo-ancho">
+    <form method="dialog" id="form-prog" novalidate>
+      <h3 id="prog-titulo">Nueva programación</h3>
+      <div id="prog-campos">
+        <div class="campo">
+          <span>Hora (24 horas)</span>
+          <div class="hora-campos">
+            <input id="prog-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
+            <b>:</b>
+            <input id="prog-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto">
+          </div>
+        </div>
+        <fieldset class="campo">
+          <legend>Días</legend>
+          <div id="prog-dias" class="dias-editar"></div>
+        </fieldset>
+        <fieldset class="campo">
+          <legend>Acción</legend>
+          <div id="prog-accion" class="segmento">
+            <button type="button" data-valor="prender" aria-pressed="false">Prender</button>
+            <button type="button" data-valor="apagar" aria-pressed="false">Apagar</button>
+          </div>
+          <p id="prog-ayuda-prender" class="ayuda-dialogo">Con qué color y brillo prende lo decide cada luz.</p>
+        </fieldset>
+        <fieldset class="campo">
+          <legend>Luces</legend>
+          <div id="prog-grupos" class="botones-fila"></div>
+          <div id="prog-luces" class="casillas"></div>
+        </fieldset>
+      </div>
+      <div id="prog-panel" hidden>
+        <div id="prog-panel-cuerpo" class="resultado-revision"></div>
+        <div class="botones" id="prog-panel-botones"></div>
+      </div>
+      <p id="prog-error" class="error" role="alert"></p>
+      <div id="prog-trabajando" aria-live="polite"></div>
+      <div class="botones" id="prog-botones">
+        <button type="button" id="prog-borrar" class="boton peligro">Borrar</button>
+        <span class="espacio"></span>
+        <button type="button" id="prog-cerrar" class="boton">Cerrar</button>
+        <button type="submit" id="prog-guardar" class="boton principal">Guardar</button>
       </div>
     </form>
   </dialog>

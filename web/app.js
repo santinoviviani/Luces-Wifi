@@ -3131,6 +3131,304 @@ function conectarRestaurar() {
 // ---------- arranque ----------
 
 // "Solo esta vez" que venció con la app cerrada: se avisa al abrir y se pide el OK
+// ---------- programaciones de varias luces ----------
+// Un mismo horario en varias luces. La ventana manda primero "revisar" (lee todas las luces,
+// no escribe): si algo pisa, borra o falla, se muestra y se confirma; si no, se guarda
+// directo. El servidor escribe de a una luz, con los mismos resguardos que un horario suelto.
+
+const dialogoProg = document.getElementById("dialogo-prog");
+let programaciones = { habilitada: false, luces: [], programaciones: [], aviso: null };
+const editorProg = { id: null, dias: [], prender: true, luces: new Set(), ocupado: false, confirmar: null };
+const elProg = (id) => document.getElementById("prog-" + id);
+
+async function cargarProgramaciones() {
+  try {
+    programaciones = await api("/api/programaciones");
+  } catch {
+    return; // sin conexión: el botón queda como estaba
+  }
+  dibujarProgramaciones();
+}
+
+function aplicarProgramaciones(r) {
+  programaciones.programaciones = r.programaciones;
+  programaciones.aviso = r.aviso;
+  dibujarProgramaciones();
+}
+
+const nombresProg = (p, estado) => p.luces.filter((l) => l.estado === estado).map((l) => l.nombre);
+
+function htmlProgramacion(p) {
+  const falta = nombresProg(p, "falta"), sacar = nombresProg(p, "sacar");
+  const pendiente = [falta.length ? `Falta en ${falta.join(", ")}` : "",
+                     sacar.length ? `Falta sacarla de ${sacar.join(", ")}` : ""].filter(Boolean).join(" · ");
+  const que = p.prender ? "Prender" : "Apagar";
+  return `<tr class="fila-plan" data-prog="${esc(p.id)}" tabindex="0" title="Ver y editar la programación"
+      aria-label="${que} a las ${esc(p.hora)}: ver y editar">
+    <td class="hora">${esc(p.hora)}</td><td>${htmlDias(p)}</td>
+    <td><strong>${que}</strong> <span class="tenue">${esc(p.luces.map((l) => l.nombre).join(", "))}</span>
+      ${pendiente ? `<span class="aviso error-horarios">${esc(pendiente)}. Tocá para resolverlo.</span>` : ""}</td></tr>`;
+}
+
+function dibujarProgramaciones() {
+  const boton = elProg("nueva");
+  boton.disabled = !programaciones.habilitada;
+  document.getElementById("pronto-grupos").hidden = programaciones.habilitada;
+  const lista = programaciones.programaciones;
+  elProg("lista").innerHTML =
+    (programaciones.aviso ? `<p class="aviso error-horarios" role="alert">${esc(programaciones.aviso)}</p>` : "") +
+    (lista.length ? `<div class="tabla-desliza"><table class="tabla-horarios tabla-tuya tabla-planes">
+      <thead><tr><th>Hora</th><th>Días</th><th>Luces</th></tr></thead>
+      <tbody>${lista.map(htmlProgramacion).join("")}</tbody></table></div>` : "");
+}
+
+function dibujarEditorProg() {
+  elProg("dias").innerHTML = editorProg.dias.map((on, k) =>
+    `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
+             aria-label="${NOMBRES_DIAS[k]}">${LETRAS_DIAS[k]}</button>`).join("");
+  for (const b of document.querySelectorAll("#prog-accion [data-valor]")) {
+    b.setAttribute("aria-pressed", String((b.dataset.valor === "prender") === editorProg.prender));
+  }
+  elProg("ayuda-prender").hidden = !editorProg.prender;
+  for (const c of document.querySelectorAll("#prog-luces input")) c.checked = editorProg.luces.has(c.value);
+}
+
+function abrirProgramacion(p) {
+  let hora = p && p.hora;
+  if (!hora) hora = `${dosCifras(new Date(Date.now() + 60 * 60 * 1000).getHours())}:00`; // dentro de una hora, en punto
+  Object.assign(editorProg, {
+    id: p ? p.id : null, dias: p ? [...p.dias] : Array(7).fill(true), prender: p ? p.prender : true,
+    luces: new Set(p ? p.luces.filter((l) => l.estado !== "sacar").map((l) => l.nombre) : []),
+    confirmar: null });
+  elProg("titulo").textContent = p ? `Programación de las ${p.hora}` : "Nueva programación";
+  elProg("hora").value = hora.slice(0, 2);
+  elProg("minuto").value = hora.slice(3, 5);
+  const posibles = programaciones.luces.map((l) => l.nombre);
+  elProg("luces").innerHTML = posibles.map((n) =>
+    `<label class="casilla"><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>`).join("");
+  // Un toque en un grupo marca sus luces (las que se pueden programar)
+  elProg("grupos").innerHTML = grupos
+    .filter((g) => g.luces.some((n) => posibles.includes(n)))
+    .map((g) => `<button type="button" class="boton chico" data-grupo="${esc(g.nombre)}">${esc(g.nombre)}</button>`).join("");
+  elProg("borrar").hidden = !p;
+  elProg("guardar").textContent = p ? "Guardar" : "Crear";
+  volverAEditarProg();
+  dibujarEditorProg();
+  dialogoProg.showModal();
+}
+
+// Los botones de abajo son los de editar o los del panel (confirmar, resultado)
+function volverAEditarProg(textoError = "") {
+  elProg("campos").hidden = false;
+  elProg("panel").hidden = true;
+  elProg("botones").hidden = false;
+  elProg("error").textContent = textoError;
+  ocuparProg("");
+}
+
+function ocuparProg(texto) {
+  editorProg.ocupado = Boolean(texto);
+  elProg("trabajando").innerHTML = texto ? htmlTrabajando(texto) : "";
+  for (const b of dialogoProg.querySelectorAll("button, input")) b.disabled = editorProg.ocupado;
+}
+
+// botones: [[texto, función, "principal" | "peligro" | ""]]
+function panelProg(html, botones) {
+  ocuparProg("");
+  elProg("campos").hidden = true;
+  elProg("botones").hidden = true;
+  elProg("error").textContent = "";
+  elProg("panel").hidden = false;
+  elProg("panel-cuerpo").innerHTML = html;
+  const zona = elProg("panel-botones");
+  zona.innerHTML = '<span class="espacio"></span>';
+  for (const [texto, alTocar, clase] of botones) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "boton" + (clase === "principal" ? " principal" : clase === "peligro" ? " principal peligro-lleno" : "");
+    b.textContent = texto;
+    b.addEventListener("click", alTocar);
+    zona.append(b);
+  }
+  zona.lastElementChild.focus();
+}
+
+function pedidoProg() {
+  return { id: editorProg.id, hora: `${dosCifras(elProg("hora").value)}:${dosCifras(elProg("minuto").value)}`,
+           dias: [...editorProg.dias], prender: editorProg.prender, luces: [...editorProg.luces] };
+}
+
+function problemaProg() {
+  const h = elProg("hora").value, m = elProg("minuto").value;
+  if (h === "" || m === "" || !(Number(h) >= 0 && Number(h) <= 23 && Number(m) >= 0 && Number(m) <= 59)) {
+    return "La hora no es válida (de 00:00 a 23:59).";
+  }
+  if (!editorProg.dias.some(Boolean)) return "Elegí al menos un día.";
+  return editorProg.luces.size ? "" : "Elegí al menos una luz.";
+}
+
+// Lo que hay que saber antes de escribir en una luz (vacío: nada fuera de lo pedido)
+function avisosProg(l) {
+  if (l.error) return [l.error];
+  const avisos = [];
+  if (l.pisa) avisos.push(`Reemplaza este horario: ${resumenHorario(l.pisa)}. Ese horario se pierde.`);
+  for (const b of l.borrados) avisos.push(`Se borra el de las ${b.hora || "—"}, de una sola vez, que ya pasó.`);
+  const d = l.desfase && !l.sacar ? l.desfase.diferencia_min : 0;
+  if (d && Math.abs(d) > 1) {
+    avisos.push(`Su reloj está ${estadoReloj(d)}: va a actuar corrido. Ponelo en hora desde su bloque.`);
+  }
+  return avisos;
+}
+
+async function revisarProg(pedido) {
+  ocuparProg("Revisando las luces…");
+  let r;
+  try {
+    r = await api("/api/programaciones/revisar", pedido);
+  } catch (e) {
+    volverAEditarProg(e.message);
+    return;
+  }
+  const porElegir = r.luces.filter((l) => !l.error && l.elegir && !l.pisa);
+  if (porElegir.length) {
+    elegirLugaresProg(pedido, porElegir);
+    return;
+  }
+  const vistos = {};
+  for (const l of r.luces) if (!l.error) vistos[l.luz] = { huella: l.huella, huella_plan: l.huella_plan };
+  const seguir = () => guardarProg({ ...pedido, vistos });
+  const posibles = r.luces.filter((l) => !l.error);
+  const filas = r.luces.filter((l) => avisosProg(l).length);
+  if (!filas.length && !pedido.borrar) return seguir();
+  const titulo = pedido.borrar ? `¿Borrar esta programación?` : "Antes de guardar";
+  const intro = pedido.borrar
+    ? `<p>Se borra su horario de: ${esc(r.luces.map((l) => l.luz).join(", ")) || "ninguna luz"}. Los demás horarios no se tocan.</p>` : "";
+  panelProg(`<h4>${titulo}</h4>${intro}` + filas.map((l) =>
+    `<div class="${l.error ? "bloqueo" : "aviso-prog"}"><strong>${esc(l.luz)}</strong>` +
+    avisosProg(l).map((a) => `<p>${esc(a)}</p>`).join("") + "</div>").join(""), [
+    ["Volver", () => volverAEditarProg(), ""],
+    ...(posibles.length || !r.luces.length ? [[
+      pedido.borrar ? "Sí, borrar" : posibles.length < r.luces.length ? "Guardar en las demás" : "Confirmar",
+      seguir, pedido.borrar ? "peligro" : "principal"]] : []),
+  ]);
+}
+
+// Magic Home con los 6 lugares ocupados: se elige cuál reemplazar en cada una
+function elegirLugaresProg(pedido, porElegir) {
+  panelProg(porElegir.map((l, k) => `<fieldset class="campo"><legend>${esc(l.luz)}: no hay lugar libre, elegí cuál reemplazar</legend>
+    <div class="lista-reemplazo">${l.elegir.map((h) =>
+      `<label class="opcion-reemplazo"><input type="radio" name="prog-lugar-${k}" value="${h.lugar}">
+        <span>${htmlResumen(h)}</span></label>`).join("")}</div></fieldset>`).join(""), [
+    ["Volver", () => volverAEditarProg(), ""],
+    ["Seguir", () => {
+      const lugares = { ...pedido.lugares };
+      for (const [k, l] of porElegir.entries()) {
+        const elegido = dialogoProg.querySelector(`input[name="prog-lugar-${k}"]:checked`);
+        if (!elegido) {
+          elProg("error").textContent = `Elegí cuál reemplazar en ${l.luz}.`;
+          return;
+        }
+        lugares[l.luz] = Number(elegido.value);
+      }
+      revisarProg({ ...pedido, lugares });
+    }, "principal"],
+  ]);
+}
+
+// Vuelve a leer los bloques que ya estaban leídos (los otros se leen al abrirlos)
+function releerBloquesProg(nombres) {
+  for (const l of luces) if (nombres.includes(l.nombre) && horariosDeLuz[l.id]) leerHorariosDe(l);
+}
+
+function htmlResultadosProg(r) {
+  return r.resultados.map((x) => `<div class="${x.ok ? "aviso-prog" : "bloqueo"}"><strong>${esc(x.luz)}</strong>
+    <p>${x.ok ? "Listo" + (x.nota ? `. ${esc(x.nota)}` : ".") : esc(x.texto)}</p></div>`).join("") +
+    (r.nota ? `<p class="aviso error-horarios">${esc(r.nota)}</p>` : "");
+}
+
+async function guardarProg(pedido) {
+  ocuparProg(pedido.borrar ? "Borrando, de a una luz…" : "Guardando, de a una luz…");
+  let r;
+  try {
+    r = await api("/api/programaciones/guardar", pedido);
+  } catch (e) {
+    volverAEditarProg(e.message);
+    cargarProgramaciones();
+    return;
+  }
+  editorProg.id = r.id;
+  aplicarProgramaciones(r);
+  releerBloquesProg(r.resultados.map((x) => x.luz));
+  if (r.resultados.every((x) => x.ok) && !r.nota) {
+    dialogoProg.close();
+    return;
+  }
+  const { vistos, ...igual } = pedido;
+  const fallo = r.resultados.some((x) => !x.ok);
+  panelProg(`<h4>${fallo ? "Quedó a medias" : "Listo, con un aviso"}</h4>` + htmlResultadosProg(r), [
+    ["Cerrar", () => dialogoProg.close(), ""],
+    ...(r.deshacer ? [["Deshacer todo", () => deshacerProg(r.deshacer), ""]] : []),
+    ...(fallo ? [["Reintentar", () => revisarProg({ ...igual, id: r.id }), "principal"]] : []),
+  ]);
+}
+
+async function deshacerProg(clave) {
+  ocuparProg("Deshaciendo…");
+  let r;
+  try {
+    r = await api("/api/programaciones/deshacer", { deshacer: clave });
+  } catch (e) {
+    panelProg(`<div class="bloqueo" role="alert"><p>${esc(e.message)}</p></div>`, [["Cerrar", () => dialogoProg.close(), ""]]);
+    return;
+  }
+  aplicarProgramaciones(r);
+  releerBloquesProg(r.resultados.map((x) => x.luz));
+  const bien = r.resultados.every((x) => x.ok);
+  panelProg(`<h4>${bien ? "Quedó como estaba antes" : "No se pudo deshacer todo"}</h4>` + (bien && !r.nota ? "" : htmlResultadosProg(r)),
+            [["Cerrar", () => dialogoProg.close(), "principal"]]);
+}
+
+elProg("nueva").addEventListener("click", () => abrirProgramacion(null));
+elProg("cerrar").addEventListener("click", () => dialogoProg.close());
+elProg("borrar").addEventListener("click", () => revisarProg({ id: editorProg.id, borrar: true }));
+dialogoProg.addEventListener("cancel", (e) => {
+  if (editorProg.ocupado) e.preventDefault(); // Escape no cierra mientras se escribe
+});
+document.getElementById("form-prog").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (editorProg.ocupado || elProg("botones").hidden) return;
+  const problema = problemaProg();
+  elProg("error").textContent = problema;
+  if (!problema) revisarProg(pedidoProg());
+});
+elProg("campos").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dia], [data-valor], [data-grupo]");
+  if (!b) return;
+  if (b.dataset.dia !== undefined) editorProg.dias[Number(b.dataset.dia)] = !editorProg.dias[Number(b.dataset.dia)];
+  else if (b.dataset.valor) editorProg.prender = b.dataset.valor === "prender";
+  else {
+    const posibles = programaciones.luces.map((l) => l.nombre);
+    const g = grupos.find((x) => x.nombre === b.dataset.grupo);
+    editorProg.luces = new Set((g ? g.luces : []).filter((n) => posibles.includes(n)));
+  }
+  elProg("error").textContent = "";
+  dibujarEditorProg();
+});
+elProg("luces").addEventListener("change", (e) => {
+  editorProg.luces[e.target.checked ? "add" : "delete"](e.target.value);
+  elProg("error").textContent = "";
+});
+elProg("lista").addEventListener("click", (e) => abrirFilaProg(e.target.closest("tr[data-prog]")));
+elProg("lista").addEventListener("keydown", (e) => {
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr[data-prog]")) return;
+  e.preventDefault();
+  abrirFilaProg(e.target);
+});
+function abrirFilaProg(fila) {
+  const p = fila && programaciones.programaciones.find((x) => x.id === fila.dataset.prog);
+  if (p) abrirProgramacion(p);
+}
+
 async function avisarPausadosVencidos() {
   try {
     const r = await api("/api/horarios/pausados-vencidos");
@@ -3176,6 +3474,7 @@ async function iniciar() {
   if (luces.some((l) => l.tieneHorarios)) avisarPausadosVencidos(); // solo lee el archivo de pausados
   cargarMoods();
   cargarGrupos();
+  cargarProgramaciones(); // solo lee el archivo: no consulta ninguna luz
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras
   // Avisa al servidor que la ventana sigue abierta
   setInterval(() => api("/api/latido").catch(() => {}), 30000);

@@ -849,12 +849,21 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .horarios-luz:not(.abierto) .horarios-panel-dentro { display: flex; flex-direction: column; gap: 10px; padding: 0 22px; }
 .horarios-barra { display: flex; justify-content: flex-end; }
 
-/* Programación por grupos (todavía sin función) */
+/* Programación de varias luces a la vez */
 .programacion-grupos { display: flex; align-items: center; justify-content: space-between; gap: 16px;
   flex-wrap: wrap; padding: 18px 22px; margin-bottom: 16px; }
 .programacion-grupos h3 { margin: 0 0 2px; }
 .programacion-grupos p { margin: 0; font-size: 14px; }
 .programacion-grupos .boton:disabled { opacity: .55; cursor: default; }
+#prog-lista { flex-basis: 100%; min-width: 0; }
+#prog-lista:empty { display: none; }
+#prog-lista .error-horarios { display: block; margin-top: 4px; }
+#prog-luces { margin-top: 12px; }
+#prog-panel-cuerpo > * + * { margin-top: 10px; }
+#prog-trabajando:not(:empty) { margin-bottom: 14px; }
+.aviso-prog { padding: 10px 14px; border-radius: 10px; background: var(--relleno); }
+#dialogo-prog [hidden] { display: none; }
+.aviso-prog p { margin: 4px 0 0; }
 .etiqueta-pronto { margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
   background: color-mix(in srgb, currentColor 14%, transparent); }
 .reloj { margin: 0; font-size: 13.5px; color: var(--tenue); font-variant-numeric: tabular-nums; }
