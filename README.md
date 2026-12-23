@@ -2,49 +2,65 @@
 
 ![Ventana de Hi-lights con las tarjetas de las luces, los grupos, los horarios y los moods como círculos a la izquierda](docs/captura.png)
 
-*Captura del modo demo (`python app.py --demo`), con luces simuladas.*
+<p align="center"><img src="docs/celular.png" width="560" alt="Hi-lights en el celular: a la izquierda las luces y los moods; a la derecha, los horarios de una luz"></p>
+
+*Capturas del modo demo (`python app.py --demo`), con luces simuladas.*
 
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas.
-Sin anuncios, sin cuentas para usarla y por la red local: las órdenes van directo
-de la compu a cada luz, sin pasar por la nube. (La cuenta de Tuya se usa una sola
-vez, para conseguir las claves de las luces.)
+**Anda en Windows y en Android**, sin anuncios ni cuentas propias. Prender, apagar y
+cambiar colores va por la red local, directo a cada luz. Los horarios de las luces
+Tuya son la excepción: viven en la nube de Tuya y se manejan desde ahí.
 
 ## Por qué existe
 
 Cada marca trae su app (Magic Home, SmartLife/Tuya), con publicidad y sin forma de
-manejar todas juntas. Hi-lights las junta en una sola ventana.
+manejar todas juntas. Hi-lights las junta en una sola pantalla.
 
 ## Qué hace hoy
 
-- **Control local** de luces Magic Home (con `flux_led`) y Tuya/SmartLife (con
-  `tinytuya`, protocolos 3.3 y 3.4): prender, apagar, brillo, color y, en las que
-  lo tienen, blanco cálido/frío.
-- **Brillo arrastrando la tarjeta** hacia los costados: la tarjeta se llena de
-  color como un nivel. También con el teclado (flechas).
-- **Grupos**: varias luces con un nombre, que se prenden, apagan y cambian juntas.
-  Si una no responde, las demás siguen y la tarjeta avisa cuál falló.
-- **Moods**: guardan cómo están algunas luces (prendida o apagada, color o blanco,
-  brillo) y las vuelven a dejar así con un clic.
-- **Deshacer**: botón con la flechita o Ctrl+Z. Vuelve atrás hasta 10 pasos
-  (prender, apagar, brillo, color, moods, grupos).
-- **Interfaz web en una ventana de escritorio**: se abre en Edge en modo app (sin
-  barra de direcciones). Al cerrar la ventana, la app termina.
+- **Luces** Magic Home (con `flux_led`) y Tuya/SmartLife (con `tinytuya`, protocolos
+  3.3 y 3.4): prender, apagar, brillo, color y, en las que lo tienen, blanco
+  cálido/frío. El brillo se cambia arrastrando la tarjeta hacia los costados.
+- **Grupos**: varias luces con un nombre, que se manejan juntas. Si una no responde,
+  las demás siguen y la tarjeta avisa cuál falló.
+- **Moods**: guardan cómo están algunas luces y las vuelven a dejar así con un toque.
+- **Horarios**: muestra, crea, edita y borra los horarios que tiene cada luz. Los
+  ejecutan las luces (o la nube de Tuya), así que andan con la app cerrada y la compu
+  apagada. Un horario se puede apagar **solo esta vez** y vuelve solo.
+- **Fade**: en las luces Tuya con planes de sueño y despertar, prender o apagar de a
+  poco, de 5 a 120 minutos.
+- **Programación por grupos**: un mismo horario en varias luces a la vez, con fade y
+  color en las que lo aceptan.
+- **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
+  color, moods y grupos.
+
+### En cada equipo
+
+| | Windows | Android |
+|---|---|---|
+| Luces, grupos, moods, horarios y programaciones | Sí | Sí |
+| Cómo se ve | Ventana propia de Edge | App, no necesita la compu prendida |
+| Moods sin abrir la app | No | Widget y botón en los ajustes rápidos |
+| «Solo esta vez» vuelve con la app cerrada | No: avisa al abrirla | Sí |
+
+Los dos guardan sus propios moods, grupos y programaciones: no se sincronizan.
 
 ## Requisitos
 
-- Windows con Microsoft Edge (probado en Windows 10; la ventana y algunos detalles
-  usan Windows).
-- Python 3 (probado con 3.15).
-- La compu y las luces en la misma red WiFi.
+- **Para la compu**: Windows con Microsoft Edge (probado en Windows 10) y Python 3
+  (probado con 3.15).
+- **Para el celular**: Android 8 o más, de 64 bits. Hace falta la compu para armar la
+  app y pasarle las luces la primera vez; después anda sola.
+- Las luces y el equipo desde donde se manejan, en la misma red WiFi.
 
-## Instalación
+## Instalación en la compu
 
 ```powershell
 pip install flask tinytuya flux_led
 ```
 
-Son los únicos paquetes externos que usa el código: `flask` para el servidor local,
-`tinytuya` para las luces Tuya y `flux_led` para la Magic Home.
+`flask` es para el servidor local, `tinytuya` para las luces Tuya y `flux_led` para la
+Magic Home. Para pasar las luces al celular hace falta además `segno` (dibuja el QR).
 
 ### 1. Claves locales de las luces Tuya
 
@@ -109,16 +125,32 @@ Copy-Item config_local.example.json config_local.json
 Para encontrar la IP: `python -m flux_led.fluxled -s`. Si falta el archivo o la
 clave, la tarjeta de la Magic Home dice qué crear y las luces Tuya andan igual.
 
-### 4. Qué luces usa la app
+### 4. `tuya_nube.json` (opcional: horarios de las Tuya)
+
+Los horarios y los planes de sueño y despertar de las Tuya están en la nube de Tuya.
+Para manejarlos, la app usa las claves del mismo proyecto del paso 1. Sin este archivo
+todo lo demás anda igual.
+
+1. Autorizar en el proyecto de Tuya, además de **IoT Core**, el servicio **Device Timer**.
+2. Copiar el modelo fuera del repo y completarlo con la región, el Access ID y el
+   Access Secret:
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:APPDATA\LucesWifi"
+   Copy-Item tuya_nube.example.json "$env:APPDATA\LucesWifi\tuya_nube.json"
+   ```
+
+### 5. Qué luces usa la app
 
 La lista está al final de `luces_lib.py` (`LUCES`). Cada luz Tuya lleva el nombre
 que se ve en la app, el `name` de `devices.json`, la versión de protocolo (3.3 o
-3.4) y si tiene modo blanco.
+3.4), si tiene modo blanco y si tiene planes de sueño y despertar. Con otras luces hay
+que cambiar esa lista.
 
 Conviene reservar en el router una IP fija para cada luz: si cambia, hay que
 actualizar `devices.json` o `config_local.json`.
 
-## Uso
+## Uso en la compu
 
 ```powershell
 python app.py
@@ -131,25 +163,75 @@ la trae al frente.
 python app.py --demo
 ```
 
-Luces simuladas: no lee `devices.json` ni `config_local.json`, ni manda nada a la
-red. Sirve para probar la interfaz. Sus grupos y moods se guardan aparte, en la
+Luces simuladas: no lee los archivos con claves ni manda nada a la red. Sirve para probar la interfaz. Sus grupos y moods se guardan aparte, en la
 carpeta temporal.
 
 Para un acceso directo sin consola: `pythonw app.py`, con el ícono `luces.ico`.
 Si la app no abre, el motivo queda en `%LOCALAPPDATA%\LucesWifi\errores.log`
 (sin claves ni IPs).
 
-### Archivos del proyecto
+## App para Android
 
-- `app.py`: abre la ventana.
+Es la misma app: adentro del celular corre el mismo servidor en Python (con
+[Chaquopy](https://chaquo.com/chaquopy/)) y una ventana muestra la misma pantalla.
+Todavía es una versión de prueba y no hay un instalador publicado: hay que armarlo.
+
+### Armar el instalador
+
+Hace falta Java 21, Gradle 9.6, el SDK de Android (plataforma 36) y Python 3.12.
+
+1. Crear `android/local.properties` (no se sube) con las rutas de tu compu:
+
+   ```properties
+   sdk.dir=C:/ruta/al/sdk
+   python312=C:/ruta/a/python312/python.exe
+   ```
+
+2. Desde la carpeta `android/`:
+
+   ```powershell
+   gradle :app:assembleDebug
+   ```
+
+El APK queda en `android/app/build/outputs/apk/debug/`. Las pruebas del widget y de los
+avisos corren en la compu, sin celular: `gradle :app:testDebugUnitTest`.
+
+### Pasar tus luces al celular
+
+Recién instalada, la app muestra luces simuladas: las claves nunca van adentro del APK.
+Para traer las tuyas, con la compu ya configurada y el celular en la misma WiFi:
+
+```powershell
+pip install segno
+python pasar_al_celular.py
+```
+
+Se abre un QR en la compu. Al escanearlo, el celular ofrece «Traer mis luces» y la app
+pregunta antes de guardar nada. Es una copia: si después cambia una clave o una IP, hay
+que repetirlo, y eso reemplaza los moods y grupos del celular.
+
+Para actualizar la app hay que instalar la nueva encima. Desinstalarla borra las luces,
+los moods y las programaciones del celular.
+
+## Archivos del proyecto
+
+- `app.py`: abre la ventana en la compu.
 - `servidor.py`: servidor local que sirve la interfaz y habla con las luces.
-- `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`).
+- `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
 - `grupos.py`, `moods.py`: grupos y moods.
-- `config_local.example.json`: modelo de `config_local.json`, con valores falsos.
+- `horarios.py`, `pausados.py`: horarios de la Magic Home y los que están pausados.
+- `horarios_tuya.py`, `planes_tuya.py`, `pausas_tuya.py`, `nube_tuya.py`: horarios y
+  planes de las Tuya, y la conexión con su nube.
+- `programaciones.py`: horarios de varias luces a la vez.
+- `respaldos.py`: guarda una copia de los horarios antes de cada cambio.
+- `android/`: la app para Android. `pasar_al_celular.py`: le pasa las luces.
+- `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
+- `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
 - `app_luces.py`: la interfaz anterior, de escritorio (tkinter).
-- `diagnostico*.py`, `prueba_velador.py`: scripts sueltos de prueba que hablan con
-  las luces reales.
+- `leer_*.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`: scripts sueltos
+  de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
+  horarios: leé lo que dice cada uno antes de correrlo.
 
 ## Seguridad
 
@@ -159,21 +241,37 @@ Si la app no abre, el motivo queda en `%LOCALAPPDATA%\LucesWifi\errores.log`
   - `config_local.json`: la IP de la Magic Home.
   - `estado_luces.json`, `grupos.json` y `moods.json` (y sus `.bak`): no tienen
     claves, pero describen la casa.
-  - `.env`.
+  - `respaldos_horarios/` y las carpetas `capturas_*`: horarios de las luces.
+  - `.env`, `android/local.properties` y los APK.
+- **Fuera del repo**, en `%APPDATA%\LucesWifi`: `tuya_nube.json` (las claves de la nube)
+  y los horarios pausados y programados.
 - **Claves del proyecto de Tuya**: el Access ID y el Access Secret se escriben solo
-  en la terminal, cuando los pide el asistente. Nunca en chats ni en el repo. Si se
+  en la terminal, cuando los pide el asistente, y en `tuya_nube.json`. Nunca en chats
+  ni en el repo. Si se
   filtran, se regeneran en la web de Tuya con **Reset Key**, en
   Authorization > Cloud Authorization.
-- **Solo esta compu**: el servidor escucha en `127.0.0.1` (localhost), en un
-  puerto que cambia cada vez. Otra compu de la red no puede conectarse.
+- **Solo el propio equipo**: el servidor escucha en `127.0.0.1` (localhost), en un
+  puerto que cambia cada vez. Otro equipo de la red no puede conectarse.
 - **Solo la ventana de la app**: cada vez que abre, la app genera un código que solo
   conoce su ventana. Sin ese código el servidor no acepta órdenes, así que otra
   página abierta en el navegador no puede manejar las luces.
+- **El pase al celular** va cifrado, con una clave nueva cada vez que está solo en el QR.
+  Sirve una vez y vence a los 10 minutos. Ese QR da acceso a las luces: no hay que
+  compartirlo ni sacarle fotos. En el celular, los datos quedan en la carpeta privada de
+  la app.
+- **Antes de cambiar un horario**, la app relee la luz, guarda un respaldo y después
+  verifica cómo quedó. Si algo cambió en el medio, no escribe.
 - La interfaz nunca muestra claves, IDs ni IPs, y el log de errores las tapa.
 
 ## Limitaciones conocidas
 
-- Solo Windows, y solo funciona con la app abierta.
+- Prender, apagar, los colores y los moods andan solo en la WiFi de casa, y también los
+  horarios de la Magic Home. Los de las Tuya se pueden cambiar desde afuera con internet.
+- No hay versión para iPhone, Mac ni Linux.
+- La Magic Home tiene 6 lugares para horarios, y la mía no hace fade.
+- Los horarios comunes de las Tuya prenden la luz como estaba: el color solo se puede
+  elegir con fade.
+- Las rutinas de SmartLife no aparecen: solo los horarios y planes de cada luz.
 - Si cambiás una luz desde otra app (SmartLife, Magic Home), Hi-lights no se entera
   hasta volver a leerla. Deshacer vuelve al último estado que la app conocía.
 - Si una luz está en un efecto (por ejemplo, la Magic Home), no informa su color ni
@@ -184,9 +282,7 @@ Si la app no abre, el motivo queda en `%LOCALAPPDATA%\LucesWifi\errores.log`
 
 ## Lo que viene
 
+- **iPhone**: una versión para iOS.
 - **Foco del living**: sumarlo a la app.
 - **Comedero**: funciona a batería y va por la nube de Tuya, no por la red local,
   así que necesita otro camino.
-- **Horarios de las apps originales**: ver en una sola pantalla los horarios de cada
-  luz (Magic Home por `flux_led`, Tuya por su API de nube) y crear o editar los
-  simples. Los ejecutan las luces, así que andan con la compu apagada.

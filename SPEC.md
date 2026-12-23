@@ -1,5 +1,8 @@
 # Hi-lights: spec
 
+Resumen al 23/12/2026: anda en Windows y en Android, con luces, grupos, moods, horarios y programaciones. Las
+versiones de abajo quedan como historia: lo que una dice que «no hace» puede estar hecho en otra posterior.
+
 ## Qué es
 Una sola app para controlar todos mis controladores de luces wifi, sin anuncios y sin nube si se puede.
 
@@ -158,7 +161,7 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
   - Horario común, sin fade: no anda. La nube rechaza `colour_data_v2` (40004002); con `colour_data` lo guarda, pero la luz no toma el color. SmartLife tampoco lo ofrece. La opción no se muestra: prende como estaba. El Techo no se probó; queda igual, sin color.
 
 ### App para Android
-- **Versión de prueba: abre y anda en el celular de Tino.** Siempre con luces simuladas: no lee claves ni usa la red wifi. Está en `android/` y no cambia nada de la app de Windows.
+- **Versión de prueba (0.13): anda en el celular de Tino con sus luces reales.** Recién instalada muestra luces simuladas, hasta que se traen las de la compu. Está en `android/`.
 - Es la misma app adentro del celular: Python (con Chaquopy) prende el servidor en 127.0.0.1 y una ventana propia (WebView) muestra la misma pantalla. No hace falta la compu prendida.
 - El código se copia del repo al compilar, con una lista cerrada de archivos en `android/app/build.gradle`: los que tienen claves no entran al APK. Un módulo nuevo que use el servidor hay que sumarlo a esa lista.
 - Usa Python 3.12, la versión más nueva con todas las librerías disponibles para Android. Solo celulares de 64 bits con Android 8 o más.

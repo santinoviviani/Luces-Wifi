@@ -1,11 +1,10 @@
 """Servidor local de la interfaz nueva (página web en la carpeta web/).
 
-Escucha solo en esta compu (127.0.0.1). Para abrirla en una ventana propia: python app.py
+Escucha solo en el propio equipo (127.0.0.1). Para abrirla en una ventana propia: python app.py
 Para ver el diseño con luces simuladas: python servidor.py --demo
 
-Más adelante, para abrirla desde el celular, alcanzaría con escuchar en la IP de la
-compu en vez de 127.0.0.1 y pedir un PIN: el control por código secreto (X-Token)
-ya está pensado para eso. Por ahora no se hace.
+En Android corre este mismo servidor adentro del celular, también en 127.0.0.1: lo arranca
+android/app/src/main/python/arranque.py.
 """
 import argparse, copy, datetime, os, secrets, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor

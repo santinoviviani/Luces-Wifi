@@ -3,7 +3,7 @@ plugins {
     id "com.chaquo.python"
 }
 
-// El código es el mismo de la app de Windows: se copia al compilar. La lista es cerrada a
+// El código es el mismo de la app de la compu: se copia al compilar. La lista es cerrada a
 // propósito: así ningún archivo con claves (devices.json, tuya_nube.json...) entra al APK.
 def REPO = rootProject.projectDir.parentFile
 def MODULOS = ["servidor", "luces_lib", "luces_demo", "grupos", "moods", "horarios", "horarios_tuya",
