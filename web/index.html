@@ -23,7 +23,7 @@
   </header>
 
   <main class="disposicion">
-    <!-- Moods: columna angosta de círculos a la izquierda (en ventana angosta, fila arriba) -->
+    <!-- Moods: columna angosta de círculos a la izquierda (en ventana angosta, abajo de las luces) -->
     <aside class="columna-moods" aria-labelledby="t-moods">
       <div class="titulo-seccion"><h2 id="t-moods" class="solo-lector">Moods</h2></div>
       <div id="moods" class="lista-moods"></div>
@@ -33,7 +33,7 @@
     </aside>
 
     <div class="contenido">
-    <section aria-labelledby="t-luces">
+    <section class="seccion-luces" aria-labelledby="t-luces">
       <div class="titulo-seccion"><h2 id="t-luces" class="titulo-grande">Luces</h2></div>
       <div id="luces" class="grilla"></div>
     </section>
@@ -138,7 +138,7 @@
     <form method="dialog" id="form-reloj">
       <h3 id="reloj-titulo">Poner en hora</h3>
       <p id="reloj-diferencia" class="ayuda-dialogo"></p>
-      <p class="ayuda-dialogo">Se va a poner con la hora de la compu. Los horarios guardados en la luz no cambian,
+      <p class="ayuda-dialogo">Se va a poner con la hora <span data-del-equipo>de la compu</span>. Los horarios guardados en la luz no cambian,
         pero se van a empezar a disparar según la hora nueva.</p>
       <p id="reloj-error" class="error" role="alert"></p>
       <div class="botones">
@@ -155,7 +155,7 @@
       <h3 id="plan-titulo">Plan</h3>
       <p id="plan-ayuda" class="ayuda-dialogo"></p>
       <div class="campo">
-        <span>Inicio (24 horas)</span>
+        <span>Empieza</span>
         <div class="hora-campos">
           <input id="p-hora" type="number" min="0" max="23" step="1" aria-label="Hora de inicio">
           <b>:</b>
@@ -167,6 +167,8 @@
         <legend>Días</legend>
         <div id="p-dias" class="dias-editar"></div>
       </fieldset>
+      <details id="p-mas" class="mas-opciones">
+      <summary><span>Más opciones</span><span id="p-mas-resumen" class="tenue"></span></summary>
       <div class="campo campos-accion">
         <label class="fila-control"><span id="p-trans-etiqueta">Transición</span>
           <input id="p-transicion" type="range" min="5" max="120" step="5"><output id="p-transicion-valor"></output></label>
@@ -174,19 +176,19 @@
           <input id="p-duracion" type="range" min="0" max="120" step="5"><output id="p-duracion-valor"></output></label>
       </div>
       <div id="p-color" class="campo campos-accion">
-        <div class="fila-control"><span>Color</span><span id="p-muestra" class="muestra muestra-plan" aria-hidden="true"></span></div>
-        <label class="fila-control"><span>Tono</span>
-          <input id="p-tono" type="range" min="0" max="360" step="1"><output id="p-tono-valor"></output></label>
-        <p id="p-tono-ayuda" class="ayuda-dialogo">El tono todavía se cambia en SmartLife.</p>
-        <label class="fila-control"><span>Saturación</span>
-          <input id="p-saturacion" type="range" min="0" max="100" step="1"><output id="p-saturacion-valor"></output></label>
+        <div class="barras-color">
+          <label class="control"><input id="p-tono" type="range" class="tono" min="0" max="360" step="1" aria-label="Color"></label>
+          <label class="control"><input id="p-saturacion" type="range" class="saturacion" min="0" max="100" step="1" aria-label="Intensidad del color"></label>
+        </div>
+        <p id="p-tono-ayuda" class="ayuda-dialogo">El color se cambia en SmartLife.</p>
         <label class="fila-control"><span>Brillo</span>
           <input id="p-valor" type="range" min="1" max="100" step="1"><output id="p-valor-valor"></output></label>
       </div>
       <p id="p-color-smartlife" class="ayuda-dialogo" hidden></p>
-      <p id="p-activo" class="ayuda-dialogo"></p>
+      </details>
       <p id="plan-error" class="error" role="alert"></p>
       <div class="botones">
+        <button type="button" id="plan-borrar" class="boton peligro">Borrar</button>
         <span class="espacio"></span>
         <button type="button" id="plan-cerrar" class="boton">Cerrar</button>
         <button type="submit" id="plan-guardar" class="boton principal">Guardar</button>
@@ -200,7 +202,7 @@
       <h3 id="hn-titulo">Horario</h3>
       <p id="hn-ayuda" class="ayuda-dialogo"></p>
       <div class="campo">
-        <span>Hora (24 horas)</span>
+        <span>Hora</span>
         <div class="hora-campos">
           <input id="hn-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
           <b>:</b>
@@ -219,13 +221,29 @@
           <button type="button" data-valor="apagar" aria-pressed="false">Apagar</button>
         </div>
       </fieldset>
-      <!-- Solo en la Magic Home: color y brillo, y en qué lugar va un horario nuevo si no hay libres -->
-      <div id="hn-campos-color" class="campo campos-accion" hidden>
-        <label class="fila-control"><span>Color</span><input id="hn-color" type="color"></label>
-        <label class="fila-control"><span>Brillo</span><input id="hn-brillo" type="range" min="1" max="100"><output id="hn-brillo-valor"></output></label>
-      </div>
-      <p id="hn-ayuda-como-estaba" class="ayuda-dialogo" hidden>Prende sin mandar color: con qué color
-        prende lo decide el controlador.</p>
+      <!-- Color y fade: cerrado, el horario solo prende o apaga. Muestra solo lo que acepta la luz -->
+      <details id="hn-mas" class="mas-opciones">
+        <summary><span>Más opciones</span><span id="hn-mas-resumen" class="tenue"></span></summary>
+        <label id="hn-fila-fade" class="fila-fade"><span id="hn-fade-nombre">Fade</span><select id="hn-fade"></select></label>
+        <label id="hn-fila-queda" class="fila-fade"><span>Queda prendida</span><select id="hn-queda"></select></label>
+        <label id="hn-fila-salida" class="fila-fade"><span>Se apaga</span><select id="hn-salida"></select></label>
+        <p id="hn-fade-texto" class="ayuda-dialogo" aria-live="polite"></p>
+        <div id="hn-fila-como">
+          <div id="hn-como" class="segmento">
+            <button type="button" data-como="como_estaba" aria-pressed="true">Como estaba</button>
+            <button type="button" data-como="color" aria-pressed="false">Color</button>
+          </div>
+        </div>
+        <div id="hn-campos-color" class="campo campos-accion" hidden>
+          <div id="hn-fila-color" class="barras-color">
+            <input id="hn-color" type="hidden">
+            <label class="control"><input type="range" class="tono" data-parte="tono" min="0" max="359" aria-label="Color"></label>
+            <label class="control"><input type="range" class="saturacion" data-parte="sat" min="0" max="100" aria-label="Intensidad del color"></label>
+          </div>
+          <label class="fila-control"><span>Brillo</span><input id="hn-brillo" type="range" min="1" max="100"><output id="hn-brillo-valor"></output></label>
+        </div>
+      </details>
+      <!-- Solo en la Magic Home: en qué lugar va un horario nuevo si no hay libres -->
       <fieldset id="hn-lugar" class="campo" hidden>
         <legend>No hay lugar libre: elegí cuál reemplazar</legend>
         <div id="hn-lugares" class="lista-reemplazo"></div>
@@ -268,7 +286,7 @@
       <h3 id="prog-titulo">Nueva programación</h3>
       <div id="prog-campos">
         <div class="campo">
-          <span>Hora (24 horas)</span>
+          <span>Hora</span>
           <div class="hora-campos">
             <input id="prog-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
             <b>:</b>
@@ -285,14 +303,17 @@
             <button type="button" data-valor="prender" aria-pressed="false">Prender</button>
             <button type="button" data-valor="apagar" aria-pressed="false">Apagar</button>
           </div>
-          <p id="prog-ayuda-prender" class="ayuda-dialogo">Con qué color y brillo prende lo decide cada luz.</p>
         </fieldset>
         <fieldset class="campo">
           <legend>Luces</legend>
           <div id="prog-grupos" class="botones-fila"></div>
           <div id="prog-luces" class="casillas"></div>
-          <p id="prog-cuando" class="ayuda-dialogo" aria-live="polite"></p>
         </fieldset>
+        <details id="prog-mas" class="mas-opciones">
+          <summary><span>Más opciones</span><span id="prog-mas-resumen" class="tenue"></span></summary>
+          <div id="prog-opciones"></div>
+          <p id="prog-cuando" class="ayuda-dialogo" aria-live="polite"></p>
+        </details>
       </div>
       <div id="prog-panel" hidden>
         <div id="prog-panel-cuerpo" class="resultado-revision"></div>

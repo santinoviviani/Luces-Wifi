@@ -12,6 +12,7 @@ Cada programación guarda la hora, los días, si prende o apaga y sus piezas: un
 "fades" dice cuántos minutos de fade tiene cada luz (las que no están, de golpe).
 Los horarios los ejecutan las luces: este archivo solo dice cuáles van juntos.
 """
+import colorsys
 import copy, datetime, json, os, re, tempfile, threading, uuid
 
 VERSION = 1
@@ -53,7 +54,26 @@ def validar_pedido(datos):
             raise ValueError("Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.")
         if not prender and minutos + mayor >= 24 * 60:
             raise ValueError("Con ese fade terminaría al día siguiente: elegí menos minutos u otra hora.")
-    return {"hora": hora, "dias": list(dias), "prender": prender, "fades": fades}
+    colores = datos.get("colores") or {}
+    if not isinstance(colores, dict) or not all(isinstance(n, str) and _color_valido(c) for n, c in colores.items()):
+        raise ValueError("El color o el brillo no son válidos.")
+    colores = {n: {"color": list(c["color"]), "brillo": c["brillo"]} for n, c in colores.items()
+               if prender or n in fades}  # al apagar de golpe no hay color
+    apagados = (datos.get("apagados") or {}) if prender else {}
+    if not isinstance(apagados, dict) or not all(
+            isinstance(n, str) and isinstance(a, dict) and type(a.get("queda")) is int and a["queda"] in FADES
+            and type(a.get("fade")) is int and (a["fade"] == 0 or a["fade"] in FADES) for n, a in apagados.items()):
+        raise ValueError("Cuánto queda prendida y cuánto tarda en apagarse van de 5 a 120 minutos, de 5 en 5.")
+    apagados = {n: {"queda": a["queda"], "fade": a["fade"]} for n, a in apagados.items() if n in fades}
+    if any(int(hora[:2]) * 60 + int(hora[3:]) + a["queda"] + a["fade"] >= 24 * 60 for a in apagados.values()):
+        raise ValueError("Se apagaría al día siguiente: elegí menos minutos u otra hora.")
+    return {"hora": hora, "dias": list(dias), "prender": prender, "fades": fades, "colores": colores, "apagados": apagados}
+
+
+def _color_valido(c):
+    return (isinstance(c, dict) and isinstance(c.get("color"), list) and len(c["color"]) == 3
+            and all(type(x) is int and 0 <= x <= 255 for x in c["color"]) and max(c["color"]) > 0
+            and type(c.get("brillo")) is int and 1 <= c["brillo"] <= 100)
 
 
 def clave(luz, medio):
@@ -77,8 +97,22 @@ def deseos(pedido, nombres):
                  "transicion": fades[n]}
             if pedido["prender"]:
                 q["duracion"] = 0  # queda prendida
+            if n in pedido.get("colores", {}):
+                c = pedido["colores"][n]
+                h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in c["color"]))
+                q.update(tono=round(h * 360) % 360, saturacion=round(s * 100), valor=c["brillo"])
+            apagado = pedido.get("apagados", {}).get(n)
+            if apagado and not apagado["fade"]:
+                q["duracion"] = apagado["queda"]  # se apaga sola, sin fade
+            elif apagado:
+                # Con fade de salida: además, un plan de sueño que empieza cuando termina de estar prendida
+                salida[clave(n, "sueno")] = (n, "sueno", {
+                    "inicio": texto(hora + apagado["queda"]), "dias": pedido["dias"], "transicion": apagado["fade"],
+                    **{k: q[k] for k in ("tono", "saturacion", "valor") if k in q}})
         else:
             medio, q = "horario", {"hora": texto(simple), "dias": pedido["dias"], "prender": pedido["prender"]}
+            if n in pedido.get("colores", {}):
+                q.update(pedido["colores"][n])  # color y brillo
         salida[clave(n, medio)] = (n, medio, q)
     return salida
 
@@ -115,6 +149,8 @@ def leer(ruta):
         if not _valida(e):
             raise ProgramacionesIlegibles(f"la programación número {k} está dañada")
         e.setdefault("fades", {})  # las guardadas antes del fade no lo tienen
+        e.setdefault("colores", {})
+        e.setdefault("apagados", {})
         for p in e["piezas"]:
             p.setdefault("medio", "horario")
     return datos["programaciones"]

@@ -3,7 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from luces_lib import NoResponde
 
-CARPETA = os.path.dirname(os.path.abspath(__file__))
+# En el celular los datos van en la carpeta privada de la app (HILIGHTS_DATOS); en la compu, acá
+CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_MOODS = os.path.join(CARPETA, "moods.json")
 
 # Este módulo no lee ni escribe estado_luces.json: ese es de Prender/Apagar todas.

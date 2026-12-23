@@ -17,7 +17,7 @@ WEB = os.path.join(CARPETA, "web")
 HOSTS_PERMITIDOS = ("127.0.0.1", "localhost")
 
 
-def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None):
+def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None, volver_tarde=False):
     if demo:
         # grupos.py importa de luces_lib: en demo, que use las luces simuladas
         # (no se lee devices.json ni se manda nada a la red)
@@ -310,7 +310,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             respuesta["planes"] = planes or {}
             respuesta["planes_error"] = planes_error
             respuesta["planes_aviso"] = planes_aviso
-            respuesta["tono_editable"] = planes_tuya.TONO_EDITABLE
+            respuesta["tono_editable"] = con_tono(luz)
         return jsonify(respuesta)
 
     def limpiar_sobrantes(luz, crudos):
@@ -434,7 +434,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             auto, motivo = False, e["auto_fallo"]
         elif not e.get("huella_luz"):
             auto, motivo = False, "No se pudo verificar la pausa en la luz"
-        elif hasta < AUTO["inicio"]:
+        elif not a_tiempo(hasta):
             auto, motivo = False, "A esa hora la app estaba cerrada"
         else:
             auto, motivo = True, ""
@@ -895,7 +895,57 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     # simulación no tiene bloqueos y (forma A) hay lugar libre. Con respaldo antes de escribir.
     # Lo que venció con la app cerrada no se hace solo: se avisa y se pide el OK.
 
+    # En el celular (volver_tarde) es distinto: Android despierta la app a esa hora, así que lo
+    # atrasado también vuelve, y si la luz no se puede leer (fuera de casa, sin señal) queda
+    # pendiente y se reintenta, en vez de anotarse como falla.
+
     AUTO = {"inicio": datetime.datetime.now()}
+    CANDADO_VOLVER = threading.Lock()  # el que vigila y el que despierta Android, de a uno
+    SIN_LEER = {}  # luz → cuándo no se pudo leer (para no insistir cada 30 segundos)
+
+    def a_tiempo(cuando):
+        return volver_tarde or cuando >= AUTO["inicio"]
+
+    def se_puede_leer(luz, leer, candado):
+        if not volver_tarde:
+            return True
+        clave = (luz.nombre, leer)
+        if time.monotonic() - SIN_LEER.get(clave, float("-inf")) < 300:
+            return False
+        with candado:
+            try:
+                getattr(luz, leer)()
+            except Exception:
+                SIN_LEER[clave] = time.monotonic()
+                return False
+        SIN_LEER.pop(clave, None)
+        return True
+
+    def volver_pendientes():
+        """Una pasada: reactiva todo lo que ya tenía que volver."""
+        with CANDADO_VOLVER:
+            for hacer in (reactivar_vencidos, reactivar_planes_vencidos, reactivar_horarios_nube_vencidos):
+                try:
+                    hacer()
+                except Exception:
+                    pass  # nunca tira abajo el servidor; lo pendiente queda en su archivo
+
+    def proxima_vuelta():
+        """Cuándo tiene que volver solo el primero de los apagados «solo esta vez», o None."""
+        fechas = []
+        try:
+            fechas += [e["hasta_pc"] for e in pausados.leer(ruta_pausados)[1]
+                       if e.get("tipo") == "una_vez" and not e.get("auto_fallo") and e.get("huella_luz")]
+        except (OSError, pausados.PausadosIlegibles):
+            pass
+        try:
+            fechas += [e["vuelve"] for e in pausas_tuya.leer(ruta_pausas_tuya) if not e.get("fallo")]
+        except (OSError, pausas_tuya.PausasIlegibles):
+            pass
+        return min(map(datetime.datetime.fromisoformat, fechas), default=None)
+
+    app.volver_pendientes = volver_pendientes
+    app.proxima_vuelta = proxima_vuelta
 
     def reactivar_vencidos(ahora=None):
         ahora = ahora or datetime.datetime.now()
@@ -908,10 +958,12 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             if e.get("tipo") != "una_vez" or e.get("auto_fallo") or not e.get("huella_luz"):
                 continue
             hasta = datetime.datetime.fromisoformat(e["hasta_pc"])
-            if not AUTO["inicio"] <= hasta <= ahora:
+            if hasta > ahora or not a_tiempo(hasta):
                 continue
             luz = POR_NOMBRE.get(e["luz"])
             if luz is None or not getattr(luz, "tiene_horarios", False):
+                continue
+            if not se_puede_leer(luz, "leer_horarios", CANDADOS[luz.nombre]):
                 continue
             hechos.append((e["id"], reactivar_solo(luz, e)))
         return hechos
@@ -984,6 +1036,14 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def texto_fecha(dt):
         return f"{DIAS_CORTOS[dt.weekday()]} {dt:%d/%m %H:%M}"
 
+    def con_color(luz):
+        """¿Sus horarios simples de la nube pueden llevar color? (falta confirmarlo en las reales)"""
+        return bool(getattr(luz, "color_horarios", False))
+
+    def con_tono(luz):
+        """¿Se puede elegir el tono de sus planes?"""
+        return planes_tuya.TONO_EDITABLE or bool(getattr(luz, "tono_planes", False))
+
     def vista_planes(luz, estado):
         """Filas de los planes y, en los apagados «solo esta vez», cuándo vuelven.
         Saca del archivo las pausas que ya no hacen falta (el plan está activo o ya no está)."""
@@ -1006,7 +1066,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             vuelve = datetime.datetime.fromisoformat(e["vuelve"])
             if e.get("fallo"):
                 auto, motivo = False, e["fallo"]
-            elif vuelve < AUTO["inicio"]:
+            elif not a_tiempo(vuelve):
                 auto, motivo = False, "A esa hora la app estaba cerrada"
             elif len(apagados) > 1:
                 auto, motivo = False, "Hay más de un plan igual"
@@ -1090,7 +1150,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     def respuesta_planes(luz, estado, nota=""):
         vista, aviso = vista_planes(luz, estado)
-        return jsonify(planes=vista, planes_aviso=aviso, tono_editable=planes_tuya.TONO_EDITABLE, nota=nota)
+        return jsonify(planes=vista, planes_aviso=aviso, tono_editable=con_tono(luz), nota=nota)
 
     def pedido_plan(datos):
         dato, n, huella = datos.get("dato"), datos.get("n"), datos.get("huella")
@@ -1151,7 +1211,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
         def transformar(b):
             info["antes"] = planes_tuya.contenido(b, dato, n)
-            nuevo = planes_tuya.con_cambios(b, dato, n, cambios)
+            nuevo = planes_tuya.con_cambios(b, dato, n, cambios, con_tono(luz))
             info["despues"] = planes_tuya.contenido(nuevo, dato, n)
             info["vuelve"] = planes_tuya.proxima_vuelta(nuevo, dato, n, datetime.datetime.now())
             return nuevo
@@ -1174,6 +1234,53 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                     nota = "Se guardó, pero no se pudo actualizar cuándo vuelve: prendelo a mano."
             return respuesta_planes(luz, estado, nota)
 
+    @app.post("/api/luces/<int:i>/planes/crear")
+    def plan_crear(i):
+        # Un horario con fade: un plan más, con el color de otro del mismo tipo. Los demás no se tocan
+        luz = luz_con_planes(i)
+        if luz is None:
+            return error("Esa luz no puede hacer fade.", 404)
+        datos = request.get_json(silent=True) or {}
+        dato, huella, cambios = datos.get("dato"), datos.get("huella"), datos.get("cambios")
+        if (dato not in planes_tuya.DP or not isinstance(huella, str) or not isinstance(cambios, dict)
+                or not {"inicio", "dias", "transicion"} <= set(cambios)):
+            return error("Pedido no válido.", 400)
+
+        def transformar(b):
+            nuevo = planes_tuya.con_plan_nuevo(b, dato, cambios, con_tono(luz))
+            n = nuevo[planes_tuya.FORMA[planes_tuya.DP[dato]][0] - 1] - 1
+            if planes_tuya.firma(nuevo, dato, n) in [planes_tuya.firma(b, dato, k) for k in range(n)]:
+                raise planes_tuya.ErrorPlan("Ya hay un plan a esa hora, con esos días y ese fade.")
+            return nuevo
+
+        with CANDADOS_NUBE[luz.nombre]:
+            try:
+                return respuesta_planes(luz, escribir_plan(luz, dato, huella, transformar, "crear plan", otro_largo=True))
+            except Problema as p:
+                return problema(p)
+
+    @app.post("/api/luces/<int:i>/planes/borrar")
+    def plan_borrar(i):
+        luz = luz_con_planes(i)
+        if luz is None:
+            return error("Esa luz no tiene planes de sueño y despertar.", 404)
+        pedido = pedido_plan(request.get_json(silent=True) or {})
+        if pedido is None:
+            return error("Pedido no válido.", 400)
+        dato, n, huella = pedido
+
+        def transformar(b):
+            if b[planes_tuya.FORMA[planes_tuya.DP[dato]][0] - 1] == 1:
+                # Los nuevos copian el color de otro: sin ninguno no se podría volver a crear
+                raise planes_tuya.ErrorPlan("Es el único de su tipo: apagalo, o borralo en SmartLife.")
+            return planes_tuya.sin_plan(b, dato, n)
+
+        with CANDADOS_NUBE[luz.nombre]:
+            try:
+                return respuesta_planes(luz, escribir_plan(luz, dato, huella, transformar, "borrar plan", otro_largo=True))
+            except Problema as p:
+                return problema(p)
+
     @app.post("/api/luces/<int:i>/planes/volver")
     def plan_volver(i):
         # Después de un problema: vuelve a escribir el valor de antes (con los mismos resguardos)
@@ -1185,7 +1292,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         _, dato, antes, huella = guardado
         with CANDADOS_NUBE[luz.nombre]:
             try:
-                estado = escribir_plan(luz, dato, huella, lambda b: antes, "volver plan")
+                estado = escribir_plan(luz, dato, huella, lambda b: antes, "volver plan", otro_largo=True)
             except Problema as p:
                 return problema(p)
             VOLVER.pop(datos["volver"], None)
@@ -1201,10 +1308,12 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return []
         hechos = []
         for e in lista:
-            if e.get("fallo") or not AUTO["inicio"] <= datetime.datetime.fromisoformat(e["vuelve"]) <= ahora:
+            vuelve = datetime.datetime.fromisoformat(e["vuelve"])
+            if e["dato"] == "horario" or e.get("fallo") or vuelve > ahora or not a_tiempo(vuelve):
                 continue
             luz = POR_NOMBRE.get(e["luz"])
-            if luz is not None and getattr(luz, "planes_nube", False):
+            if luz is not None and getattr(luz, "planes_nube", False) \
+                    and se_puede_leer(luz, "leer_estado_nube", CANDADOS_NUBE[luz.nombre]):
                 hechos.append((e["id"], reactivar_plan(luz, e)))
         return hechos
 
@@ -1366,7 +1475,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def vista_horarios_nube(luz, lista):
         """Filas para la pantalla y, en los apagados «solo esta vez», cuándo vuelven. Saca del
         archivo las pausas que ya no hacen falta (el horario está prendido o ya no está)."""
-        filas = horarios_tuya.filas(lista, datetime.datetime.now())
+        filas = horarios_tuya.filas(lista, datetime.datetime.now(), con_color(luz))
         try:
             pausas = [e for e in pausas_tuya.leer(ruta_pausas_tuya) if e["luz"] == luz.nombre and e["dato"] == "horario"]
         except (OSError, pausas_tuya.PausasIlegibles) as e:
@@ -1382,7 +1491,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             vuelve = datetime.datetime.fromisoformat(e["vuelve"])
             if e.get("fallo"):
                 auto, motivo = False, e["fallo"]
-            elif vuelve < AUTO["inicio"]:
+            elif not a_tiempo(vuelve):
                 auto, motivo = False, "A esa hora la app estaba cerrada"
             elif len(iguales) > 1:
                 auto, motivo = False, "Hay más de un horario igual"
@@ -1400,7 +1509,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def datos_horarios_nube(luz, lista):
         filas, aviso = vista_horarios_nube(luz, lista)
         return {"horarios": filas, "huella_horarios": horarios_tuya.huella(lista),
-                "puede_crear": horarios_tuya.zona(lista) is not None, "horarios_aviso": aviso}
+                "puede_crear": horarios_tuya.zona(lista) is not None, "horarios_aviso": aviso,
+                "color_editable": con_color(luz)}
 
     def luz_con_horarios_nube(i):
         luz = buscar_luz(i)
@@ -1473,10 +1583,10 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         def armar(lista):
             ahora = datetime.datetime.now()
             if n is None:
-                cuerpo = horarios_tuya.cuerpo_nuevo(datos, horarios_tuya.zona(lista), ahora)
+                cuerpo = horarios_tuya.cuerpo_nuevo(datos, horarios_tuya.zona(lista), ahora, con_color(luz))
                 return pasos_crear(luz, cuerpo, {horarios_tuya.id_de(h) for h in lista})
             h = horarios_tuya.buscar(lista, n)
-            cuerpo = horarios_tuya.cuerpo_editado(h, datos, horarios_tuya.zona(lista), ahora)
+            cuerpo = horarios_tuya.cuerpo_editado(h, datos, horarios_tuya.zona(lista), ahora, con_color(luz))
             if horarios_tuya.coincide(h, cuerpo):
                 return []  # no cambió nada
             despues = dict(h, **{k: v for k, v in cuerpo.items() if k != "timer_id"})
@@ -1569,10 +1679,12 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         for e in lista:
             if e["dato"] != "horario" or e.get("fallo"):
                 continue
-            if not AUTO["inicio"] <= datetime.datetime.fromisoformat(e["vuelve"]) <= ahora:
+            vuelve = datetime.datetime.fromisoformat(e["vuelve"])
+            if vuelve > ahora or not a_tiempo(vuelve):
                 continue
             luz = POR_NOMBRE.get(e["luz"])
-            if luz is not None and getattr(luz, "horarios_nube", False):
+            if luz is not None and getattr(luz, "horarios_nube", False) \
+                    and se_puede_leer(luz, "leer_horarios_nube", CANDADOS_NUBE[luz.nombre]):
                 hechos.append((e["id"], reactivar_horario_nube(luz, e)))
         return hechos
 
@@ -1645,7 +1757,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         else:
             nuevo = horarios.validar_nuevo(
                 {"hora": int(deseo["hora"][:2]), "minuto": int(deseo["hora"][3:]), "dias": deseo["dias"],
-                 "accion": "como_estaba" if deseo["prender"] else "apagar"}, False)
+                 "accion": "apagar" if not deseo["prender"] else "color" if "color" in deseo else "como_estaba",
+                 "color": deseo.get("color"), "brillo": deseo.get("brillo")}, False)
             crudo = bytes(horarios.armar_timer(nuevo, protocolo.timer_len).toBytes())
             p["contenido"] = crudo.hex().upper()
             if (crudos[lugar - 1] == crudo if lugar else crudo in crudos and p["contenido"] not in otras):
@@ -1687,7 +1800,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return {**p, "hace": "sacar", "pasos": pasos_borrar(luz, horarios_tuya.id_de(h))}
         zona = horarios_tuya.zona(lista)
         if h is None:
-            cuerpo = horarios_tuya.cuerpo_nuevo(deseo, zona, ahora)
+            cuerpo = horarios_tuya.cuerpo_nuevo(deseo, zona, ahora, con_color(luz))
             igual = next((x for x in lista if x.get("enable") is True and horarios_tuya.id_de(x)
                           and horarios_tuya.coincide(x, cuerpo) and horarios_tuya.contenido(x) not in otras), None)
             if igual is not None:
@@ -1695,7 +1808,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                         "nota": "Ya tenía un horario igual: se usa ese."}
             return {**p, "hace": "crear", "cuerpo": cuerpo, "contenido": horarios_tuya.contenido(cuerpo),
                     "pasos": pasos_crear(luz, cuerpo, p["ids"])}
-        cuerpo = horarios_tuya.cuerpo_editado(h, deseo, zona, ahora)
+        cuerpo = horarios_tuya.cuerpo_editado(h, deseo, zona, ahora, con_color(luz))
         p.update(cuerpo=cuerpo, contenido=horarios_tuya.contenido({**h, **cuerpo}))
         if not horarios_tuya.coincide(h, cuerpo):  # editar también lo deja activo
             return {**p, "hace": "cambiar", "pasos": pasos_editar(luz, cuerpo, False, None)}
@@ -1720,14 +1833,14 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 return {**p, "hace": "nada", "nota": "Su plan ya no estaba en la luz."}
             return {**p, "hace": "sacar", "nuevo": planes_tuya.sin_plan(b, medio, n)}
         if n is None:
-            nuevo = planes_tuya.con_plan_nuevo(b, medio, deseo)
+            nuevo = planes_tuya.con_plan_nuevo(b, medio, deseo, con_tono(luz))
             p["contenido"] = planes_tuya.firma(nuevo, medio, cuantos)
             igual = next((k for k, f in enumerate(firmas) if f == p["contenido"] and f not in otras
                           and planes_tuya.planes(b, *planes_tuya.FORMA[planes_tuya.DP[medio]])[k]["activado"] == 1), None)
             if igual is not None:
                 return {**p, "hace": "nada", "nota": "Ya tenía un plan igual: se usa ese."}
             return {**p, "hace": "crear", "nuevo": nuevo}
-        nuevo = planes_tuya.con_activado(planes_tuya.con_cambios(b, medio, n, deseo), medio, n, True)
+        nuevo = planes_tuya.con_activado(planes_tuya.con_cambios(b, medio, n, deseo, con_tono(luz)), medio, n, True)
         return {**p, "hace": "nada" if nuevo == b else "cambiar", "nuevo": nuevo,
                 "contenido": planes_tuya.firma(nuevo, medio, n)}
 
@@ -1748,6 +1861,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             raise NoSePuede(str(e))
         except Exception as e:
             raise NoSePuede(texto_falla(e)[0] + ".")
+
+    def puede_color(luz, fade):
+        return con_tono(luz) if fade else tipo_prog(luz) == "magic" or con_color(luz)
 
     def pedido_prog(datos):
         """(lista guardada, entrada o None, pedido o None si se borra, luces que participan)."""
@@ -1775,6 +1891,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         for n in pedido["fades"]:
             if n not in nombres_p or not getattr(POR_NOMBRE[n], "planes_nube", False):
                 raise Problema(f"«{n}» no puede hacer fade.", 400)
+        for n in pedido["colores"]:
+            if n not in nombres_p or not puede_color(POR_NOMBRE[n], n in pedido["fades"]):
+                raise Problema(f"En «{n}» todavía no se puede elegir el color.", 400)
         return lista, entrada, pedido, nombres_p
 
     def tareas_prog(lista, entrada, pedido, nombres_p):
@@ -1797,6 +1916,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def publica_prog(e):
         # Nunca los contenidos: alcanza con el estado de cada luz
         return {"id": e["id"], "hora": e["hora"], "dias": e["dias"], "prender": e["prender"], "fades": e["fades"],
+                "colores": e["colores"], "apagados": e["apagados"],
                 "texto_dias": horarios.texto_dias(sum(bit for (bit, _, _), on in zip(horarios.DIAS, e["dias"]) if on)),
                 "luces": [{"nombre": p["luz"], "estado": p["estado"]} for p in e["piezas"]]}
 
@@ -1810,7 +1930,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     @app.get("/api/programaciones")
     def ver_programaciones():
         return jsonify(habilitada=True, luces=[{"nombre": luz.nombre, "tipo": tipo_prog(luz),
-                                                "fade": bool(getattr(luz, "planes_nube", False))}
+                                                "fade": bool(getattr(luz, "planes_nube", False)),
+                                                "color": puede_color(luz, False), "color_fade": puede_color(luz, True)}
                                                for luz in LUCES if tipo_prog(luz)], **lista_publica_prog())
 
     @app.post("/api/programaciones/revisar")
@@ -2085,18 +2206,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         def vigilar():
             while True:
                 time.sleep(30)
-                try:
-                    reactivar_vencidos()
-                except Exception:
-                    pass  # nunca tira abajo el servidor; lo pendiente queda en pausados
-                try:
-                    reactivar_planes_vencidos()
-                except Exception:
-                    pass  # lo pendiente queda en pausas_tuya.json
-                try:
-                    reactivar_horarios_nube_vencidos()
-                except Exception:
-                    pass  # lo pendiente queda en pausas_tuya.json
+                volver_pendientes()
 
         threading.Thread(target=vigilar, daemon=True, name="reactivar-solo").start()
 

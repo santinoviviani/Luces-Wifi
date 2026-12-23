@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nombre">Hi-lights (prueba)</string>
+    <color name="fondo">#111214</color>
+    <color name="fondo_icono">#1B1628</color>
+    <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:statusBarColor">@color/fondo</item>
+        <item name="android:navigationBarColor">@color/fondo</item>
+    </style>
+    <string name="moods">Moods</string>
+    <string name="que_es_widget">Tus moods, a un toque</string>
+    <!-- Solo se ve el cuadro de diálogo -->
+    <style name="Transparente" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorAccent">#A98BFF</item>
+    </style>
+    <style name="Cuadro" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@drawable/fondo_cuadro</item>
+        <item name="android:colorAccent">#A98BFF</item>
+        <item name="android:windowMinWidthMajor">60%</item>
+        <item name="android:windowMinWidthMinor">86%</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+    </style>
+</resources>

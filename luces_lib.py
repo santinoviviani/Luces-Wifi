@@ -1,10 +1,11 @@
-import colorsys, json, math, os, re, subprocess, sys, time
+import asyncio, colorsys, json, math, os, re, time
 
 import tinytuya
 
 from horarios import MODOS_CON_BLANCO, HorariosIlegibles
 
-CARPETA = os.path.dirname(os.path.abspath(__file__))
+# En el celular los datos van en la carpeta privada de la app (HILIGHTS_DATOS); en la compu, acá
+CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
 # Datos de esta casa que no van al repo (está en el .gitignore). Modelo: config_local.example.json
 ARCHIVO_CONFIG = os.path.join(CARPETA, "config_local.json")
@@ -104,30 +105,44 @@ class LuzMagic:
         self.ip = ip
         self.falta = falta  # sin IP: por qué (cada orden lo avisa y las demás luces siguen)
 
-    def _comando(self, *args):
+    def _comando(self, orden, *niveles):
+        """Una orden ("prender", "apagar", "color" r g b) o "leer". Lo mismo que hace la línea de
+        comandos de flux_led, pero sin abrir otro programa (en Android no se puede).
+        Devuelve el estado de la luz como lo escribe flux_led."""
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        from flux_led.aio import AIOWifiLedBulb
+
+        async def hacer():
+            luz = AIOWifiLedBulb(self.ip)
+            try:
+                await luz.async_setup(lambda *a: None)  # se conecta y lee el estado
+                if orden == "color":
+                    await luz.async_set_levels(*niveles, persist=True)
+                elif orden == "prender":
+                    await luz.async_turn_on()
+                elif orden == "apagar":
+                    await luz.async_turn_off()
+                return str(luz)
+            finally:
+                await luz.async_stop()
+
+        async def con_limite():
+            return await asyncio.wait_for(hacer(), 8)
+
         try:
-            r = subprocess.run(
-                [sys.executable, "-m", "flux_led.fluxled", self.ip, *args],
-                capture_output=True, text=True, timeout=8,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except subprocess.TimeoutExpired:
+            return asyncio.run(con_limite())
+        except Exception:
             raise NoResponde()
-        salida = r.stdout + r.stderr
-        if "Error" in salida:
-            raise NoResponde()
-        return salida
 
     def encender(self):
-        self._comando("--on")
+        self._comando("prender")
 
     def apagar(self):
-        self._comando("--off")
+        self._comando("apagar")
 
     def color(self, r, g, b):
-        self._comando("-c", f"{r},{g},{b}")
+        self._comando("color", r, g, b)
 
     def color_al_brillo(self, r, g, b):
         # El color elegido con el brillo que tiene la luz ahora (sin dato: al 100%)
@@ -135,7 +150,7 @@ class LuzMagic:
         self.color(*escalar_color((r, g, b), brillo))
 
     def leer_estado(self):
-        salida = self._comando("-i")
+        salida = self._comando("leer")
         if not re.search(r"\b(ON|OFF)\b", salida):
             raise NoResponde()
         m = re.search(r"\b(ON|OFF)\b.*?Color: \((\d+), (\d+), (\d+)\)", salida)
@@ -158,7 +173,7 @@ class LuzMagic:
     def leer_controles(self):
         # Solo lee. Si la luz contesta pero no informa color (efecto o blanco),
         # igual decimos si está prendida y dejamos el brillo sin dato.
-        salida = self._comando("-i")
+        salida = self._comando("leer")
         p = re.search(r"\b(ON|OFF)\b", salida)
         if not p:
             raise NoResponde()

@@ -3,7 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from luces_lib import NoResponde, SinColor
 
-CARPETA = os.path.dirname(os.path.abspath(__file__))
+# En el celular los datos van en la carpeta privada de la app (HILIGHTS_DATOS); en la compu, acá
+CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_GRUPOS = os.path.join(CARPETA, "grupos.json")
 
 # Se crea solo si no existe grupos.json

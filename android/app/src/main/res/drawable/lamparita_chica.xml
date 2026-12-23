@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La lamparita entera, para la vista previa del widget -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="140" android:viewportHeight="140">
+    <group android:pivotX="70" android:pivotY="71" android:scaleX="1" android:scaleY="1">
+        <path android:fillColor="#A98BFF"
+            android:pathData="M70,11A46,46 0,0 0,42 93.5Q50,100 51,107H89Q90,100 98,93.5A46,46 0,0 0,70 11Z" />
+        <path android:strokeColor="#EDE7FF" android:strokeWidth="7" android:strokeLineCap="round"
+            android:pathData="M55,117.5H85M61,128.5H79" />
+        <path android:fillColor="#1F1240"
+            android:pathData="M48.2,48a5.8,5.8 0,1 0,11.6 0a5.8,5.8 0,1 0,-11.6 0Z" />
+        <path android:strokeColor="#1F1240" android:strokeWidth="7" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:pathData="M78,50Q86,41 94,50M49,67Q70,91 92,65" />
+    </group>
+</vector>

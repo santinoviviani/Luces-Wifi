@@ -138,6 +138,10 @@ function estiloIcono(rgb) {
   return `--color-icono: rgb(${rgb}); --texto-icono: ${esClaro(rgb) ? "#2a2419" : "#fff"};`;
 }
 
+// Cómo se nombra donde corre la app (su reloj es el que se compara con el de la luz)
+const EN_CELULAR = /Android/.test(navigator.userAgent);
+const EQUIPO = EN_CELULAR ? "celular" : "compu", EL_EQUIPO = EN_CELULAR ? "el celular" : "la compu";
+for (const x of document.querySelectorAll("[data-del-equipo]")) x.textContent = EN_CELULAR ? "del celular" : "de la compu";
 const aHex = (rgb) => "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
 
 function deHex(hex) {
@@ -205,6 +209,25 @@ function htmlTonoSat(accion, ts, deshabilitada, nombre) {
              aria-label="Saturación de ${esc(nombre)}" ${dis}>
     </label>`;
 }
+
+// Las mismas dos barras, en las ventanas de horarios: guardan el color en un campo oculto
+function ponerColor(barras, hex) {
+  const ts = aTonoSat(deHex(hex)) || { tono: 0, sat: 100 };
+  barras.querySelector('[type="hidden"]').value = hex;
+  barras.querySelector('[data-parte="tono"]').value = ts.tono ?? 0;
+  const sat = barras.querySelector('[data-parte="sat"]');
+  sat.value = ts.sat;
+  sat.style.setProperty("--tono-puro", `rgb(${deTonoSat(ts.tono ?? 0, 100)})`);
+}
+document.addEventListener("input", (e) => {
+  const barras = e.target.dataset.parte && e.target.closest(".barras-color");
+  if (!barras) return;
+  const tono = Number(barras.querySelector('[data-parte="tono"]').value), sat = barras.querySelector('[data-parte="sat"]');
+  sat.style.setProperty("--tono-puro", `rgb(${deTonoSat(tono, 100)})`);
+  barras.querySelector('[type="hidden"]').value = aHex(deTonoSat(tono, Number(sat.value)));
+}, true); // antes que la ventana, que lee el campo oculto
+const htmlResumenColor = (rgb, brillo) =>
+  `<span class="muestra" style="background: rgb(${rgb.map(Number).join(",")})" aria-hidden="true"></span>${Number(brillo)} %`;
 
 // El color que marcan las dos barras de una tarjeta. La que no tiene dato
 // (y no tocaste) usa un valor por defecto: tono 0, saturación 100.
@@ -616,7 +639,7 @@ function resumenEstado(e) {
   return `color, ${e.brillo}%`;
 }
 
-// Cada mood es solo un círculo; el nombre va en la etiqueta flotante (y en aria-label)
+// Cada mood es un círculo; el nombre va en la etiqueta flotante (y en aria-label), o abajo en el celular
 function htmlMood(m, i) {
   const aplicando = moodAplicando === m.nombre;
   const clases = ["mood", moodActivo === m.nombre ? "activo" : "", aplicando ? "aplicando" : ""].join(" ");
@@ -628,6 +651,7 @@ function htmlMood(m, i) {
       <button class="mood-boton" data-accion="mood-aplicar" ${moodAplicando ? "disabled" : ""}
               aria-label="${esc(etiqueta)}" ${aplicando ? 'aria-busy="true"' : ""}>
         <span class="mood-circulo" style="background: ${fondoCirculo(m)}" aria-hidden="true"></span>
+        <span class="mood-nombre" aria-hidden="true">${esc(m.nombre)}</span>
       </button>
       <button class="mood-mas" data-accion="mood-editar"
               aria-label="Renombrar o borrar ${esc(m.nombre)}">${ICONO_MAS}</button>
@@ -640,6 +664,7 @@ function dibujarMoods() {
     <div class="mood nuevo" data-etiqueta="${texto}">
       <button class="mood-boton" data-accion="mood-nuevo" aria-label="${texto}" ${leyendoParaMood ? "disabled" : ""}>
         <span class="mood-circulo" aria-hidden="true">${ICONO_SUMAR}</span>
+        <span class="mood-nombre" aria-hidden="true">${leyendoParaMood ? "Leyendo…" : "Nuevo"}</span>
       </button>
     </div>`;
   document.getElementById("moods").innerHTML = moods.map(htmlMood).join("") + nuevo;
@@ -1104,12 +1129,72 @@ function deTarjeta(el) {
   return {};
 }
 
-// Clic derecho sobre un mood: abre renombrar/borrar (el mismo diálogo que el botón "…")
-document.addEventListener("contextmenu", (e) => {
-  const chip = e.target.closest("[data-mood]");
-  if (!chip) return;
+// Mantener apretado (medio segundo, sin moverse) o clic derecho: edita el mood o el horario.
+// El botón "…" queda solo para el teclado y el lector de pantalla.
+const APRETADO_MS = 500;
+let apretado = null;
+let soltarSinAplicar = false;
+
+// Qué edita mantener apretado ahí: un mood, o la fila de un horario, plan o programación (o null)
+function edicionDe(el) {
+  const chip = el.closest("[data-mood]");
+  if (chip) {
+    const mood = moods[Number(chip.dataset.mood)];
+    return () => { if (moods.includes(mood)) abrirEditarMood(mood); };
+  }
+  const fila = el.closest(FILAS_EDITABLES);
+  if (!fila || el.closest("[data-accion], .interruptor-fila, .opciones-pausa")) return null;
+  return () => { if (fila.isConnected) abrirFila(fila); };
+}
+const FILAS_EDITABLES = "tr[data-horario-magic], tr[data-horario-nube], tr[data-plan], tr[data-prog], tr[data-trabajo]";
+
+function abrirFila(fila) {
+  if (fila.matches("tr[data-prog], tr[data-trabajo]")) {
+    abrirFilaProg(fila);
+    return;
+  }
+  const l = luzDeElemento(fila);
+  if (!l) return;
+  if (fila.matches("[data-horario-magic]")) abrirHorarioMagic(l, Number(fila.dataset.lugar));
+  else if (fila.matches("[data-horario-nube]")) abrirHorarioNube(l, Number(fila.dataset.n));
+  else abrirPlan(l, fila.dataset.dato, Number(fila.dataset.n));
+}
+
+function soltarApretado() {
+  if (apretado) clearTimeout(apretado.reloj);
+  apretado = null;
+}
+
+document.addEventListener("pointerdown", (e) => {
+  soltarApretado();
+  soltarSinAplicar = false;
+  const editar = e.button === 0 && edicionDe(e.target);
+  if (!editar) return;
+  apretado = { x: e.clientX, y: e.clientY, reloj: setTimeout(() => {
+    apretado = null;
+    soltarSinAplicar = true; // al levantar el dedo no se aplica
+    if (!document.querySelector("dialog[open]")) editar();
+  }, APRETADO_MS) };
+});
+document.addEventListener("pointermove", (e) => {
+  if (apretado && Math.hypot(e.clientX - apretado.x, e.clientY - apretado.y) > 10) soltarApretado();
+});
+for (const fin of ["pointerup", "pointercancel"]) document.addEventListener(fin, soltarApretado);
+document.addEventListener("click", (e) => {
+  if (!soltarSinAplicar || !e.detail) return; // detail 0: teclado
+  soltarSinAplicar = false;
   e.preventDefault();
-  abrirEditarMood(moods[Number(chip.dataset.mood)]);
+  e.stopPropagation();
+}, true);
+
+document.addEventListener("contextmenu", (e) => {
+  const editar = edicionDe(e.target);
+  if (!editar) return;
+  e.preventDefault();
+  soltarApretado();
+  if (document.querySelector("dialog[open]")) return;
+  if (e.pointerType === "touch") soltarSinAplicar = true;
+  editar();
 });
 
 document.addEventListener("click", (e) => {
@@ -1341,7 +1426,7 @@ function estadoReloj(d) {
 
 function textoReloj(r) {
   if (!r || !r.controlador) return "La luz no informó su hora";
-  return `Reloj de la luz: ${r.controlador} (${r.fecha}) · Compu: ${r.compu} · ${estadoReloj(r.diferencia_min)}`;
+  return `Reloj de la luz: ${r.controlador} (${r.fecha}) · ${EQUIPO[0].toUpperCase() + EQUIPO.slice(1)}: ${r.compu} · ${estadoReloj(r.diferencia_min)}`;
 }
 
 function htmlDias(h) {
@@ -1640,7 +1725,7 @@ function htmlActivoHorarioNube(h, d) {
   if (typeof h.activo !== "boolean") return htmlInterruptor(false, "", true, "Estado desconocido: se cambia en SmartLife", h.hora);
   if (h.vencido) return htmlInterruptor(h.activo, "", true, "Vencido: tocá la fila para elegir otra hora", h.hora);
   return htmlInterruptor(h.activo, `data-accion="${h.activo ? "hn-apagar" : "hn-prender"}"`,
-                         Boolean(d.ocupado), "", h.hora) + (h.activo ? "" : htmlEstadoHorarioNube(h));
+                         Boolean(d.ocupado), "", h.hora, h.color) + (h.activo ? "" : htmlEstadoHorarioNube(h));
 }
 function htmlFilaHorarioNube(h, d) {
   const dias = h.sin_dias ? "—" : htmlDias(h);
@@ -1751,7 +1836,7 @@ function htmlPlanesTuya(d) {
 function datosHorarios(r) {
   if (r.tipo === "tuya") {
     return { estado: "ok", tipo: "tuya", horarios: r.horarios || [], huellaHorarios: r.huella_horarios || "",
-             puedeCrear: Boolean(r.puede_crear), horariosAviso: r.horarios_aviso || "",
+             puedeCrear: Boolean(r.puede_crear), colorEditable: Boolean(r.color_editable), horariosAviso: r.horarios_aviso || "",
              planes: r.planes, planesError: r.planes_error || "", planesAviso: r.planes_aviso || "",
              tonoEditable: Boolean(r.tono_editable) };
   }
@@ -1799,7 +1884,7 @@ function abrirPonerEnHora(l) {
   relojDe = l;
   document.getElementById("reloj-titulo").textContent = "Poner en hora: " + l.nombre;
   document.getElementById("reloj-diferencia").textContent = r && r.controlador
-    ? `En la última lectura, el reloj de ${l.nombre} marcaba ${r.controlador} y la compu ${r.compu}: ` +
+    ? `En la última lectura, el reloj de ${l.nombre} marcaba ${r.controlador} y ${EL_EQUIPO} ${r.compu}: ` +
       `${r.diferencia_min === 0 ? "estaba en hora" : "estaba " + estadoReloj(r.diferencia_min)}.`
     : `En la última lectura, ${l.nombre} no informó su hora.`;
   document.getElementById("reloj-error").textContent = "";
@@ -2148,18 +2233,19 @@ const dialogoHn = document.getElementById("dialogo-hn");
 const editorHn = { tipo: "tuya", luz: null, n: null, horario: null, huella: "", dias: [], prender: true, editable: true,
                    lugar: null, nuevo: false, reemplazar: false, accion: "color", original: null, pendiente: null };
 
-const ACCIONES_HN = {
-  tuya: [["prender", "Prender"], ["apagar", "Apagar"]],
-  magic: [["color", "Prender con color"], ["como_estaba", "Prender como estaba"], ["apagar", "Apagar"]],
-};
+const MINUTOS_FADE = Array.from({ length: 24 }, (_, k) => (k + 1) * 5);
+const opcionesFade = (sin = "De golpe") => `<option value="0">${sin}</option>` +
+  MINUTOS_FADE.map((m) => `<option value="${m}">${textoMinutos(m)}</option>`).join("");
 
 // Deja la ventana lista para un tipo: sus acciones y nada de lo propio del otro
 function modoHn(tipo) {
   editorHn.tipo = tipo;
   editorHn.pendiente = null;
-  document.getElementById("hn-accion").innerHTML = ACCIONES_HN[tipo].map(([valor, texto]) =>
-    `<button type="button" data-valor="${valor}" aria-pressed="false">${texto}</button>`).join("");
-  for (const id of ["hn-campos-color", "hn-ayuda-como-estaba", "hn-lugar", "hn-revision", "hn-confirmar"]) {
+  Object.assign(editorHn, { fade: false, dPlanes: null, conColor: false, colorEditable: false });
+  document.getElementById("hn-fade").innerHTML = document.getElementById("hn-salida").innerHTML = opcionesFade();
+  document.getElementById("hn-queda").innerHTML = opcionesFade("Siempre");
+  document.getElementById("hn-mas").open = false;
+  for (const id of ["hn-lugar", "hn-revision", "hn-confirmar"]) {
     document.getElementById(id).hidden = true;
   }
   document.getElementById("hn-confirmar-cambios").innerHTML = "";
@@ -2171,23 +2257,70 @@ function dibujarDiasHn() {
   document.getElementById("hn-dias").innerHTML = editorHn.dias.map((on, k) =>
     `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
              aria-label="${NOMBRES_DIAS[k]}" ${editorHn.editable ? "" : "disabled"}>${LETRAS_DIAS[k]}</button>`).join("");
-  const hora = horaHn();
   document.getElementById("hn-cuando").textContent = editorHn.dias.some(Boolean) ? ""
-    : editorHn.tipo === "magic" ? "Elegí al menos un día."
-    : `Sin días: una sola vez${hora ? `, la próxima vez que sean las ${hora}` : ""}.`;
+    : editorHn.tipo === "magic" ? "" : "Una sola vez";
 }
 function dibujarAccionHn() {
+  const magic = editorHn.tipo === "magic", el = (id) => document.getElementById("hn-" + id);
+  const prender = magic ? editorHn.accion !== "apagar" : editorHn.prender;
   for (const b of document.querySelectorAll("#hn-accion [data-valor]")) {
-    const elegido = editorHn.tipo === "magic" ? b.dataset.valor === editorHn.accion
-      : (b.dataset.valor === "prender") === editorHn.prender;
-    b.setAttribute("aria-pressed", String(elegido));
+    b.setAttribute("aria-pressed", String((b.dataset.valor === "prender") === prender));
     b.disabled = !editorHn.editable;
   }
-  if (editorHn.tipo === "magic") {
-    document.getElementById("hn-campos-color").hidden = editorHn.accion !== "color";
-    document.getElementById("hn-ayuda-como-estaba").hidden = editorHn.accion !== "como_estaba";
+  // «Más opciones»: solo lo que esta luz acepta con esta acción
+  const fade = fadeHn(), puede = puedeColorHn(), conColor = conColorHn(), apagado = apagadoHn();
+  const conComo = prender && !fade && puede;
+  el("mas").hidden = !editorHn.editable || !(conComo || editorHn.fade);
+  el("fila-fade").hidden = !editorHn.fade;
+  el("fade-nombre").textContent = prender ? "Prende" : "Se apaga";
+  el("fila-queda").hidden = !(fade && prender);
+  el("fila-salida").hidden = !apagado;
+  el("fila-como").hidden = !conComo;
+  for (const b of document.querySelectorAll("#hn-como [data-como]")) {
+    b.setAttribute("aria-pressed", String((b.dataset.como === "color") === conColor));
   }
+  el("campos-color").hidden = !(conColor || (fade && prender));
+  el("fila-color").hidden = !conColor;
+  el("brillo-valor").textContent = el("brillo").value + " %";
+  const t = horaHn() ? minutosDe(horaHn()) : null;
+  el("fade-texto").textContent = !fade || t === null ? "" : prender
+    ? `Prende ${aHoraMin(t - fade)} → ${aHoraMin(t)}` + (!apagado ? "" : apagado.fade
+      ? ` · se apaga ${aHoraMin(t + apagado.queda)} → ${aHoraMin(t + apagado.queda + apagado.fade)}`
+      : ` · se apaga ${aHoraMin(t + apagado.queda)}`)
+    : `Se apaga ${aHoraMin(t)} → ${aHoraMin(t + fade)}`;
+  el("mas-resumen").innerHTML = (fade ? `Fade ${textoMinutos(fade)} ` : "") +
+    (conColor ? htmlResumenColor(deHex(el("color").value), el("brillo").value) : "");
 }
+// {queda, fade} si prende con fade y después se apaga sola, o null
+function apagadoHn() {
+  const queda = Number(document.getElementById("hn-queda").value);
+  return fadeHn() && editorHn.prender && queda
+    ? { queda, fade: Number(document.getElementById("hn-salida").value) } : null;
+}
+// Con fade siempre hay un color: arranca con el de otro plan de la luz, si no se eligió uno
+function colorDelPlanHn() {
+  if (!fadeHn() || editorHn.conColor) return;
+  const bloque = editorHn.dPlanes.planes[editorHn.prender ? "despertar" : "sueno"];
+  const modelo = bloque && (bloque.planes || []).find((x) => x.color && x.color.valor);
+  if (!modelo) return;
+  const c = modelo.color;
+  ponerColor(document.getElementById("hn-fila-color"), aHex(deTonoSat(c.tono, c.saturacion)));
+  document.getElementById("hn-brillo").value = c.valor;
+}
+// ¿Esta luz deja elegir el color con lo que está puesto? (con fade es el color del plan)
+function puedeColorHn() {
+  if (editorHn.tipo === "magic") return true;
+  return fadeHn() ? editorHn.dPlanes.tonoEditable : editorHn.colorEditable;
+}
+function conColorHn() {
+  const prender = editorHn.tipo === "magic" ? editorHn.accion !== "apagar" : editorHn.prender;
+  return Boolean(puedeColorHn() && (fadeHn() || (editorHn.conColor && prender)));
+}
+// {color, brillo} elegidos, o nada
+const colorHn = () => (conColorHn() ? { color: deHex(document.getElementById("hn-color").value),
+                                        brillo: Number(document.getElementById("hn-brillo").value) } : {});
+const fadeHn = () => (editorHn.fade ? Number(document.getElementById("hn-fade").value) : 0);
+
 // "HH:MM" de la ventana, o null si no es válida
 function horaHn() {
   const th = document.getElementById("hn-hora").value, tm = document.getElementById("hn-minuto").value;
@@ -2213,8 +2346,18 @@ function abrirHorarioNube(l, n) {
                             dias: nuevo ? Array(7).fill(true) : h.dias ? [...h.dias] : Array(7).fill(false),
                             prender: nuevo ? true : h.prender !== false,
                             editable: nuevo || h.editable });
-  document.getElementById("hn-titulo").textContent = nuevo ? `Nuevo horario · ${l.nombre}`
-    : `Horario de las ${h.hora || "—"} · ${l.nombre}`;
+  // Fade: en las luces con planes de sueño y despertar que se pudieron leer
+  if (d.planes && !d.planesError) {
+    editorHn.fade = true;
+    editorHn.dPlanes = d;
+  }
+  document.getElementById("hn-brillo").value = 100;
+  editorHn.colorEditable = Boolean(d.colorEditable);
+  editorHn.conColor = Boolean(h && h.color);
+  ponerColor(document.getElementById("hn-fila-color"), aHex((h && h.color) || [255, 140, 40]));
+  if (h && h.color) document.getElementById("hn-brillo").value = h.brillo;
+  editorHn.colorDeAntes = JSON.stringify(colorHn());
+  document.getElementById("hn-titulo").textContent = `${nuevo ? "Nuevo horario" : "Horario"} · ${l.nombre}`;
   document.getElementById("hn-ayuda").textContent = editorHn.editable ? ""
     : `Este horario se edita en SmartLife (${(h.motivo || "").toLowerCase()}). Desde acá se puede prender, apagar o borrar.`;
   document.getElementById("hn-hora").value = hora.slice(0, 2);
@@ -2222,11 +2365,7 @@ function abrirHorarioNube(l, n) {
   for (const id of ["hn-hora", "hn-minuto"]) document.getElementById(id).disabled = !editorHn.editable;
   let activo = "";
   if (!nuevo) {
-    activo = typeof h.activo !== "boolean" ? "Activo: estado desconocido (se cambia en SmartLife)."
-      : `Activo: ${h.activo ? "sí" : "no"} <span class="tenue">(se cambia con el interruptor de la fila)</span>` +
-        (h.activo || !h.pausa ? "" : htmlEstadoHorarioNube(h));
-    if (h.fecha) activo = `Una sola vez: ${esc(h.fecha)}${h.vencido ? " (vencido: al guardar se programa para la próxima vez a esa hora)" : ""}. ` + activo;
-    if (h.activo === false) activo += ' <span class="tenue">Al guardar sigue apagado.</span>';
+    if (h.fecha) activo = `Una sola vez: ${esc(h.fecha)}${h.vencido ? " (ya pasó)" : ""}`;
   }
   document.getElementById("hn-activo").innerHTML = activo;
   document.getElementById("hn-error").textContent = "";
@@ -2244,6 +2383,14 @@ function abrirHorarioNube(l, n) {
 
 function problemaHn() {
   if (!horaHn()) return "La hora no es válida (de 00:00 a 23:59).";
+  const fade = fadeHn(), minutos = minutosDe(horaHn());
+  if (!fade) return "";
+  if (!editorHn.dias.some(Boolean)) return "Con fade, elegí al menos un día.";
+  if (editorHn.horario && editorHn.horario.activo === false) return "Este horario está apagado: prendelo antes de ponerle fade.";
+  if (editorHn.prender && minutos < fade) return "Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.";
+  const apagado = apagadoHn();
+  if (apagado && minutos + apagado.queda + apagado.fade >= 1440) return "Se apagaría al día siguiente: elegí menos minutos u otra hora.";
+  if (!editorHn.prender && minutos + fade >= 1440) return "Con ese fade terminaría al día siguiente: elegí menos minutos u otra hora.";
   return "";
 }
 
@@ -2251,7 +2398,7 @@ function problemaHn() {
 function cambioHn() {
   const h = editorHn.horario;
   if (!h) return true;
-  if (horaHn() !== h.hora || editorHn.prender !== h.prender) return true;
+  if (fadeHn() || JSON.stringify(colorHn()) !== editorHn.colorDeAntes || horaHn() !== h.hora || editorHn.prender !== h.prender) return true;
   if (!h.dias) return editorHn.dias.some(Boolean) || h.vencido; // de una vez: vencido se reprograma
   return editorHn.dias.some((on, k) => on !== h.dias[k]);
 }
@@ -2267,14 +2414,25 @@ document.getElementById("hn-dias").addEventListener("click", (e) => {
 document.getElementById("hn-accion").addEventListener("click", (e) => {
   const b = e.target.closest("[data-valor]");
   if (!b || !editorHn.editable) return;
-  if (editorHn.tipo === "magic") editorHn.accion = b.dataset.valor;
-  else editorHn.prender = b.dataset.valor === "prender";
+  if (editorHn.tipo === "magic") {
+    editorHn.accion = b.dataset.valor === "apagar" ? "apagar" : editorHn.conColor ? "color" : "como_estaba";
+  } else editorHn.prender = b.dataset.valor === "prender";
+  colorDelPlanHn();
+  dibujarAccionHn();
+});
+document.getElementById("hn-como").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-como]");
+  if (!b || b.disabled) return;
+  editorHn.conColor = b.dataset.como === "color";
+  if (editorHn.tipo === "magic") editorHn.accion = b.dataset.como;
   dibujarAccionHn();
 });
 document.getElementById("form-hn").addEventListener("input", (e) => {
   if (e.target.name === "hn-reemplazo") editorHn.lugar = Number(e.target.value);
-  document.getElementById("hn-brillo-valor").textContent = document.getElementById("hn-brillo").value + " %";
+  if (e.target.id === "hn-fade") colorDelPlanHn();
+  if (e.target.id === "hn-brillo" || e.target.dataset.parte) editorHn.conColor = true; // ya es el elegido
   dibujarDiasHn();
+  dibujarAccionHn();
   document.getElementById("hn-error").textContent = "";
 });
 document.getElementById("hn-cerrar").addEventListener("click", () => dialogoHn.close());
@@ -2341,10 +2499,14 @@ document.getElementById("form-hn").addEventListener("submit", async (e) => {
   const texto = guardar.textContent;
   guardar.disabled = true;
   guardar.textContent = editorHn.n === null ? "Creando…" : "Guardando…";
+  if (fadeHn()) {
+    await guardarConFade(l, guardar, texto);
+    return;
+  }
   try {
     const r = await api(`/api/luces/${l.id}/horarios-nube/guardar`,
                         { n: editorHn.n, huella: editorHn.huella, hora: horaHn(), dias: [...editorHn.dias],
-                          prender: editorHn.prender });
+                          prender: editorHn.prender, ...colorHn() });
     dialogoHn.close();
     aplicarHorariosNube(l, r);
     if (r.nota) mostrarProblema("Se guardó, pero…", r.nota);
@@ -2364,6 +2526,59 @@ document.getElementById("form-hn").addEventListener("submit", async (e) => {
     guardar.disabled = false;
   }
 });
+
+// Con fade no es un horario simple: es un plan (despertar o sueño) de la luz. Si ya existía
+// el horario simple, primero se crea el plan y recién después se borra el simple.
+async function guardarConFade(l, guardar, texto) {
+  const fade = fadeHn(), minutos = minutosDe(horaHn()), dato = editorHn.prender ? "despertar" : "sueno";
+  const apagado = apagadoHn(), dias = [...editorHn.dias], { n, huella } = editorHn;
+  const color = editorHn.prender ? { valor: Number(document.getElementById("hn-brillo").value) } : {};
+  if (conColorHn()) {
+    const elegido = colorHn(), { tono, sat } = aTonoSat(elegido.color);
+    Object.assign(color, { tono: tono ?? 0, saturacion: sat, valor: elegido.brillo });
+  }
+  // El fade de salida es un plan de sueño aparte: va primero, y si falla no se crea nada más
+  const planes = apagado && apagado.fade
+    ? [["sueno", { inicio: aHoraMin(minutos + apagado.queda), dias, transicion: apagado.fade, ...color }]] : [];
+  planes.push([dato, { inicio: aHoraMin(editorHn.prender ? minutos - fade : minutos), dias, transicion: fade, ...color,
+                       ...(editorHn.prender ? { duracion: apagado && !apagado.fade ? apagado.queda : 0 } : {}) }]);
+  let hechos = 0;
+  try {
+    for (const [cual, cambios] of planes) {
+      const bloque = horariosDeLuz[l.id].planes[cual];
+      if (!bloque || bloque.error) throw new Error("No se pudieron leer los planes de esta luz: tocá «Leer de nuevo».");
+      aplicarPlanes(l, await api(`/api/luces/${l.id}/planes/crear`, { dato: cual, huella: bloque.huella, cambios }));
+      hechos += 1;
+    }
+  } catch (err) {
+    if (hechos) {
+      dialogoHn.close();
+      mostrarProblemaPlan(l, "Quedó creado solo el apagado: borralo o volvé a crear el prendido", err);
+      return;
+    }
+    if (err.datos && err.datos.volver) {
+      dialogoHn.close();
+      mostrarProblemaPlan(l, "No se pudo verificar el cambio", err);
+      return;
+    }
+    if (err.estado === 409) leerHorariosDe(l);
+    document.getElementById("hn-error").textContent = err.message +
+      (err.estado === 409 ? " Cerrá y volvé a abrir el horario para ver cómo está ahora." : "");
+    guardar.textContent = texto;
+    guardar.disabled = err.estado === 409;
+    return;
+  }
+  if (n !== null) {
+    try {
+      aplicarHorariosNube(l, await api(`/api/luces/${l.id}/horarios-nube/borrar`, { n, huella }));
+    } catch (err) {
+      dialogoHn.close();
+      mostrarProblemaHn(l, "Quedaron los dos: el nuevo con fade y el de antes. Borrá el de antes", err);
+      return;
+    }
+  }
+  dialogoHn.close();
+}
 
 // ---------- la Magic Home en la misma ventana ----------
 // Guardar es la confirmación. Los resguardos corren igual que antes, en silencio: el
@@ -2390,29 +2605,26 @@ function abrirHorarioMagic(l, lugar) {
     const ahora = new Date(Date.now() + 60 * 60 * 1000); // dentro de una hora, en punto
     hora = `${dosCifras(ahora.getHours())}:00`;
   }
-  let accion = "color";
+  let accion = "como_estaba";
   if (h && h.estado === "activo" && h.accion === "Apagar") accion = "apagar";
-  else if (h && h.estado === "activo" && h.accion === "Prender (como estaba)") accion = "como_estaba";
+  else if (h && h.estado === "activo" && h.accion !== "Prender (como estaba)") accion = "color";
   Object.assign(editorHn, { luz: l, n: null, horario: actual, huella: d.huella, nuevo, reemplazar, accion,
+                            conColor: accion === "color",
                             lugar: nuevo ? (libres.length ? libres[0].lugar : null) : lugar, editable: true,
                             dias: h && h.dias ? [...h.dias] : Array(7).fill(nuevo), original: null });
   const color = (h && h.color) || [255, 140, 40];
   const mayor = Math.max(...color) || 255;
-  document.getElementById("hn-color").value = aHex(color.map((c) => Math.round(c * 255 / mayor)));
+  ponerColor(document.getElementById("hn-fila-color"), aHex(color.map((c) => Math.round(c * 255 / mayor))));
   document.getElementById("hn-brillo").value = h && h.color ? Math.max(1, Math.round(mayor * 100 / 255)) : 100;
-  document.getElementById("hn-brillo-valor").textContent = document.getElementById("hn-brillo").value + " %";
   document.getElementById("hn-hora").value = hora.slice(0, 2);
   document.getElementById("hn-minuto").value = hora.slice(3, 5);
   for (const id of ["hn-hora", "hn-minuto"]) document.getElementById(id).disabled = false;
-  document.getElementById("hn-titulo").textContent = nuevo ? `Nuevo horario · ${l.nombre}`
-    : `Horario de las ${actual.hora || "—"} · ${l.nombre}`;
+  document.getElementById("hn-titulo").textContent = `${nuevo ? "Nuevo horario" : "Horario"} · ${l.nombre}`;
   let ayuda = "";
   if (actual && actual.estado === "desactivado") ayuda = "Lo desactivó la app original: al guardar queda activo con lo que elijas.";
   else if (actual && actual.estado === "no-interpretado") ayuda = `No se pudo interpretar (${actual.motivo}): al guardar se reemplaza por lo que elijas.`;
   document.getElementById("hn-ayuda").textContent = ayuda;
-  document.getElementById("hn-activo").innerHTML = nuevo
-    ? (reemplazar ? "" : `<span class="tenue">Va en el lugar ${editorHn.lugar} de la luz, que está libre.</span>`)
-    : `<span class="tenue">Lugar ${lugar} de la luz. Prender o apagar: con el interruptor de la fila.</span>`;
+  document.getElementById("hn-activo").innerHTML = "";
   if (reemplazar) {
     document.getElementById("hn-lugares").innerHTML = d.lugares.map((x) =>
       `<label class="opcion-reemplazo"><input type="radio" name="hn-reemplazo" value="${x.lugar}">
@@ -2707,8 +2919,7 @@ document.getElementById("horarios").addEventListener("click", (e) => {
   if (filaMh) {
     // Los botones de la fila (interruptor, "¿Solo esta vez?") los atiende su propio código
     if (e.target.closest("[data-accion], .interruptor-fila, .opciones-pausa, .estado-pausa")) return;
-    const l = luzDeElemento(filaMh);
-    if (l) abrirHorarioMagic(l, Number(filaMh.dataset.lugar));
+    abrirFila(filaMh);
     return;
   }
   if (e.target.closest("[data-accion=\"hn-nuevo\"]")) {
@@ -2731,7 +2942,7 @@ document.getElementById("horarios").addEventListener("click", (e) => {
       return;
     }
     if (e.target.closest(".interruptor-fila, .opciones-pausa, .estado-pausa")) return;
-    abrirHorarioNube(l, n);
+    abrirFila(filaHn);
     return;
   }
   const fila = e.target.closest("tr[data-plan]");
@@ -2750,7 +2961,7 @@ document.getElementById("horarios").addEventListener("click", (e) => {
   }
   // Un toque cerca del interruptor no abre la ventana
   if (e.target.closest(".interruptor-fila, .opciones-pausa, .estado-pausa")) return;
-  abrirPlan(l, dato, n);
+  abrirFila(fila);
 });
 
 document.getElementById("horarios").addEventListener("keydown", (e) => {
@@ -2798,8 +3009,7 @@ function abrirPlan(l, dato, n) {
   Object.assign(editorPlan, { luz: l, dato, n, plan: p, huella: bloque.huella, // lo que se ve ahora
                               dias: p.dias ? [...p.dias] : Array(7).fill(false),
                               editable: !motivo || motivo === "modo blanco" });
-  const titulo = `${desp ? "Despertar" : "Sueño"} · ${p.inicio} ~ ${p.fin}`;
-  document.getElementById("plan-titulo").textContent = `${titulo} · ${l.nombre}`;
+  document.getElementById("plan-titulo").textContent = `${desp ? "Prender" : "Apagar"} con fade · ${l.nombre}`;
   document.getElementById("plan-ayuda").textContent = editorPlan.editable ? ""
     : `Este plan se edita en SmartLife (${motivo}).`;
   document.getElementById("p-hora").value = p.inicio.slice(0, 2);
@@ -2808,7 +3018,7 @@ function abrirPlan(l, dato, n) {
   document.getElementById("p-transicion").max = Math.max(120, p.transicion);
   document.getElementById("p-duracion").max = Math.max(120, p.duracion || 0);
   document.getElementById("p-transicion").value = p.transicion;
-  document.getElementById("p-trans-etiqueta").textContent = desp ? "Sube en" : "Se apaga en";
+  document.getElementById("p-trans-etiqueta").textContent = desp ? "Prende en" : "Se apaga en";
   document.getElementById("p-fila-duracion").hidden = !desp;
   document.getElementById("p-duracion").value = p.duracion || 0;
   const conColor = Boolean(p.color);
@@ -2828,15 +3038,13 @@ function abrirPlan(l, dato, n) {
   for (const id of ["p-hora", "p-minuto", "p-transicion", "p-duracion", "p-saturacion", "p-valor"]) {
     document.getElementById(id).disabled = !editorPlan.editable;
   }
-  document.getElementById("p-activo").innerHTML = typeof p.activo !== "boolean"
-    ? "Activo: estado desconocido (se cambia en SmartLife)."
-    : `Activo: ${p.activo ? "sí" : "no"} <span class="tenue">(se cambia con el interruptor de la fila)</span>` +
-      (p.activo ? "" : htmlEstadoPlan(p));
   document.getElementById("plan-error").textContent = "";
   const guardar = document.getElementById("plan-guardar");
   guardar.hidden = !editorPlan.editable;
   guardar.disabled = false;
   guardar.textContent = "Guardar";
+  document.getElementById("p-mas").open = false;
+  document.getElementById("plan-borrar").disabled = false;
   dibujarDiasPlan();
   actualizarPlan();
   dialogoPlan.showModal();
@@ -2859,25 +3067,23 @@ function actualizarPlan() {
   const trans = Number(document.getElementById("p-transicion").value);
   const dur = Number(document.getElementById("p-duracion").value);
   document.getElementById("p-transicion-valor").textContent = textoMinutos(trans);
-  document.getElementById("p-duracion-valor").textContent = dur ? textoMinutos(dur) : "No se apaga sola";
+  document.getElementById("p-duracion-valor").textContent = dur ? textoMinutos(dur) : "Siempre";
   const t = tiemposPlan();
   let texto = "";
   if (t) {
     texto = desp
-      ? `Llega al máximo a las ${aHoraMin(t.pico)} · ${dur ? `se apaga a las ${aHoraMin(t.fin)}` : "no se apaga sola"}`
-      : `Termina apagada a las ${aHoraMin(t.fin)}`;
-    if (t.fin >= 1440) texto += " (del día siguiente: no se puede guardar así)";
+      ? `Prende ${aHoraMin(t.inicio)} → ${aHoraMin(t.pico)}${dur ? ` · se apaga ${aHoraMin(t.fin)}` : ""}`
+      : `Se apaga ${aHoraMin(t.inicio)} → ${aHoraMin(t.fin)}`;
   }
   document.getElementById("p-fin").textContent = texto;
+  document.getElementById("p-mas-resumen").textContent = `Fade ${textoMinutos(trans)}`;
   if (editorPlan.plan && editorPlan.plan.color) {
     const tono = Number(document.getElementById("p-tono").value);
     const sat = Number(document.getElementById("p-saturacion").value);
     const valor = Number(document.getElementById("p-valor").value);
-    document.getElementById("p-tono-valor").textContent = tono + "°";
-    document.getElementById("p-saturacion-valor").textContent = sat + " %";
     document.getElementById("p-valor-valor").textContent = valor + " %";
-    // La muestra va a brillo pleno (si no, un brillo bajo se ve negro)
-    document.getElementById("p-muestra").style.background = `rgb(${hsvARgb(tono, sat, 100).join(",")})`;
+    document.getElementById("p-saturacion").style.setProperty("--tono-puro", `rgb(${deTonoSat(tono, 100)})`);
+    document.getElementById("p-mas-resumen").innerHTML = `Fade ${textoMinutos(trans)} ` + htmlResumenColor(hsvARgb(tono, sat, 100), valor);
   }
 }
 
@@ -2922,6 +3128,26 @@ document.getElementById("form-plan").addEventListener("input", () => {
   document.getElementById("plan-error").textContent = "";
 });
 document.getElementById("plan-cerrar").addEventListener("click", () => dialogoPlan.close());
+document.getElementById("plan-borrar").addEventListener("click", async (e) => {
+  const { luz: l, dato, n, huella, plan: p } = editorPlan, boton = e.currentTarget;
+  if (!confirm(`¿Borrar el horario con fade de ${p.inicio} a ${p.fin}? No se puede deshacer.`)) return;
+  boton.disabled = true;
+  try {
+    const r = await api(`/api/luces/${l.id}/planes/borrar`, { dato, n, huella });
+    dialogoPlan.close();
+    aplicarPlanes(l, r);
+  } catch (err) {
+    if (err.datos && err.datos.volver) {
+      dialogoPlan.close();
+      mostrarProblemaPlan(l, "No se pudo verificar el borrado", err);
+      return;
+    }
+    if (err.estado === 409) leerHorariosDe(l);
+    document.getElementById("plan-error").textContent = err.message +
+      (err.estado === 409 ? " Cerrá y volvé a abrir el plan para ver cómo está ahora." : "");
+    boton.disabled = err.estado === 409;
+  }
+});
 
 // Guardar es la confirmación: los resguardos corren en el servidor
 document.getElementById("form-plan").addEventListener("submit", async (e) => {
@@ -3140,7 +3366,7 @@ function conectarRestaurar() {
 
 const dialogoProg = document.getElementById("dialogo-prog");
 let programaciones = { habilitada: false, luces: [], programaciones: [], aviso: null };
-const editorProg = { id: null, dias: [], prender: true, luces: new Set(), fades: {} };
+const editorProg = { id: null, dias: [], prender: true, luces: new Set(), fades: {}, colores: {}, apagados: {} };
 // Lo que está en camino: {pedido, texto} mientras corre, y {pedido, abrir, aviso} si hay que decidir
 let trabajosProg = [];
 let colaProg = Promise.resolve(); // de a una: cada revisión ve lo que escribió la anterior
@@ -3170,7 +3396,7 @@ function htmlProgramacion(p, trabajo) {
                      sacar.length ? `Falta sacarla de ${sacar.join(", ")}` : ""].filter(Boolean).join(" · ");
   const que = p.prender ? "Prender" : "Apagar";
   const nombres = [...new Set(p.luces.map((l) => l.nombre))]
-    .map((n) => n + (p.fades[n] ? ` (fade ${p.fades[n]} min)` : ""));
+    .map((n) => n + (p.fades[n] ? ` (fade ${p.fades[n]} min${p.colores[n] ? ", con color" : ""})` : p.colores[n] ? " (con color)" : ""));
   const estado = trabajo && trabajo.texto ? htmlTrabajando(trabajo.texto)
     : trabajo ? `<span class="aviso error-horarios">${esc(trabajo.aviso)} Tocá para verlo.</span>`
     : pendiente ? `<span class="aviso error-horarios">${esc(pendiente)}. Tocá para resolverlo.</span>` : "";
@@ -3196,6 +3422,7 @@ function filasProg() {
 }
 
 const comoProg = (pedido) => ({ hora: "—", prender: false, dias: null, texto_dias: "", ...pedido, fades: pedido.fades || {},
+                                colores: pedido.colores || {}, apagados: pedido.apagados || {},
                                 luces: (pedido.luces || []).map((nombre) => ({ nombre, estado: "ok" })) });
 
 function dibujarProgramaciones() {
@@ -3217,13 +3444,58 @@ function dibujarEditorProg() {
   for (const b of document.querySelectorAll("#prog-accion [data-valor]")) {
     b.setAttribute("aria-pressed", String((b.dataset.valor === "prender") === editorProg.prender));
   }
-  elProg("ayuda-prender").hidden = !editorProg.prender;
   for (const c of document.querySelectorAll("#prog-luces input")) c.checked = editorProg.luces.has(c.value);
-  for (const f of document.querySelectorAll("#prog-luces select")) {
-    f.value = String(editorProg.fades[f.dataset.luz] || 0);
-    f.closest(".fila-fade").hidden = !editorProg.luces.has(f.dataset.luz);
-  }
+  dibujarOpcionesProg();
   dibujarCuandoProg();
+}
+
+// «Más opciones»: de cada luz marcada, solo lo que acepta con esta acción
+function dibujarOpcionesProg() {
+  const filas = [];
+  const fila = (n, texto, que, opciones) => `<label class="fila-fade"><span>${texto}</span>
+    <select data-luz="${esc(n)}" data-que="${que}" aria-label="${texto}: ${esc(n)}">${opciones}</select></label>`;
+  for (const { nombre: n, fade, ...puede } of programaciones.luces.filter((l) => editorProg.luces.has(l.nombre))) {
+    const suyas = [], conFade = Boolean(fade && editorProg.fades[n]), apagado = editorProg.apagados[n];
+    if (fade) suyas.push(fila(n, editorProg.prender ? "Prende" : "Se apaga", "fade", opcionesFade()));
+    if (conFade && editorProg.prender) {
+      suyas.push(fila(n, "Queda prendida", "queda", opcionesFade("Siempre")));
+      if (apagado) suyas.push(fila(n, "Se apaga", "salida", opcionesFade()));
+    }
+    if ((conFade ? puede.color_fade : puede.color) && (editorProg.prender || conFade)) {
+      const c = editorProg.colores[n];
+      suyas.push(fila(n, "Color", "como", `<option value="">${conFade ? "Automático" : "Como estaba"}</option>
+        <option value="color" ${c ? "selected" : ""}>Elegir</option>`));
+      if (c) {
+        suyas.push(`<div class="campos-accion color-luz">
+          <div class="barras-color"><input type="hidden" data-luz="${esc(n)}" data-que="color" value="${aHex(c.color)}">
+            <label class="control"><input type="range" class="tono" data-parte="tono" min="0" max="359" aria-label="Color de ${esc(n)}"></label>
+            <label class="control"><input type="range" class="saturacion" data-parte="sat" min="0" max="100" aria-label="Intensidad del color de ${esc(n)}"></label></div>
+          <label class="fila-control"><span>Brillo</span><input type="range" min="1" max="100" data-luz="${esc(n)}" data-que="brillo"
+            value="${c.brillo}"><output>${c.brillo} %</output></label></div>`);
+      }
+    }
+    if (suyas.length) filas.push(`<h4 class="opciones-de">${esc(n)}</h4>` + suyas.join(""));
+  }
+  elProg("opciones").innerHTML = filas.join("");
+  elProg("mas").hidden = !filas.length;
+  for (const s of document.querySelectorAll("#prog-opciones select")) {
+    const { luz: n, que } = s.dataset, a = editorProg.apagados[n] || {};
+    if (que !== "como") s.value = String((que === "fade" ? editorProg.fades[n] : que === "queda" ? a.queda : a.fade) || 0);
+  }
+  for (const b of document.querySelectorAll("#prog-opciones .barras-color")) ponerColor(b, b.querySelector('[type="hidden"]').value);
+}
+// Las que prenden con fade y después se apagan solas
+function apagadosProg() {
+  const fades = fadesProg();
+  return editorProg.prender ? Object.fromEntries(Object.entries(editorProg.apagados).filter(([n]) => fades[n])) : {};
+}
+// Los colores que valen: de las luces marcadas, al prender o con fade
+function coloresProg() {
+  const fades = fadesProg();
+  return Object.fromEntries(Object.entries(editorProg.colores).filter(([n]) => {
+    const l = programaciones.luces.find((x) => x.nombre === n);
+    return l && editorProg.luces.has(n) && (fades[n] ? l.color_fade : l.color && editorProg.prender);
+  }));
 }
 
 // Los minutos de fade de las luces marcadas
@@ -3237,17 +3509,19 @@ function dibujarCuandoProg() {
   const hora = Number(elProg("hora").value) * 60 + Number(elProg("minuto").value);
   let texto = "";
   if (nombres.length && !horaMalaProg()) {
-    const deGolpe = [...editorProg.luces].filter((n) => !fades[n]);
-    const fin = editorProg.prender ? hora : hora + Math.max(...Object.values(fades));
-    texto = nombres.map((n) => editorProg.prender
-      ? `${n} empieza a subir a las ${aHoraMin(hora - fades[n])} y llega a las ${aHoraMin(hora)}.`
-      : `${n} empieza a bajar a las ${aHoraMin(hora)} y se apaga a las ${aHoraMin(hora + fades[n])}.`).join(" ");
-    if (deGolpe.length) {
-      texto += ` ${deGolpe.join(", ")}: de golpe a las ${aHoraMin(fin)}${editorProg.prender ? "" : ", cuando termina el fade"}.`;
-    }
-    texto += " El fade usa el color de un plan que ya tenga la luz.";
+    const apagados = apagadosProg(), demas = [...editorProg.luces].filter((n) => !fades[n]);
+    texto = nombres.map((n) => {
+      const a = apagados[n], fin = a && hora + a.queda;
+      return `${n}: ${editorProg.prender ? `prende ${aHoraMin(hora - fades[n])} → ${aHoraMin(hora)}`
+        : `se apaga ${aHoraMin(hora)} → ${aHoraMin(hora + fades[n])}`}` +
+        (a ? ` · se apaga ${aHoraMin(fin)}${a.fade ? ` → ${aHoraMin(fin + a.fade)}` : ""}` : "");
+    }).join("\n");
+    // Al apagar, las que no tienen fade esperan a que termine el último
+    if (demas.length && !editorProg.prender) texto += `\n${demas.join(", ")}: ${aHoraMin(hora + Math.max(...Object.values(fades)))}`;
   }
   elProg("cuando").textContent = texto;
+  const colores = Object.keys(coloresProg()).length;
+  elProg("mas-resumen").textContent = [nombres.length ? "Con fade" : "", colores ? "Con color" : ""].filter(Boolean).join(" · ");
 }
 
 // p: la programación a editar (null: nueva). pedido: lo que se había elegido, para seguir con eso
@@ -3256,17 +3530,15 @@ function abrirProgramacion(p, pedido = null) {
   const hora = de ? de.hora : `${dosCifras(new Date(Date.now() + 60 * 60 * 1000).getHours())}:00`; // dentro de una hora
   Object.assign(editorProg, { id: p ? p.id : null, dias: de ? [...de.dias] : Array(7).fill(true),
                               prender: de ? de.prender : true, luces: new Set(de ? de.luces : []),
-                              fades: de ? { ...de.fades } : {} });
+                              fades: de ? { ...de.fades } : {}, colores: de ? { ...de.colores } : {},
+                              apagados: de ? { ...de.apagados } : {} });
+  elProg("mas").open = false;
   elProg("titulo").textContent = p ? `Programación de las ${p.hora}` : "Nueva programación";
   elProg("hora").value = hora.slice(0, 2);
   elProg("minuto").value = hora.slice(3, 5);
   const posibles = programaciones.luces.map((l) => l.nombre);
-  const minutos = Array.from({ length: 24 }, (_, k) => (k + 1) * 5);
-  elProg("luces").innerHTML = programaciones.luces.map(({ nombre: n, fade }) =>
-    `<label class="casilla"><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>` +
-    (fade ? `<label class="fila-fade" hidden><span>Fade</span><select data-luz="${esc(n)}" aria-label="Fade de ${esc(n)}">
-      <option value="0">Sin fade (de golpe)</option>${minutos.map((m) => `<option value="${m}">${textoMinutos(m)}</option>`).join("")}
-    </select></label>` : "")).join("");
+  elProg("luces").innerHTML = posibles.map((n) =>
+    `<label class="casilla"><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>`).join("");
   // Un toque en un grupo marca sus luces (las que se pueden programar)
   elProg("grupos").innerHTML = grupos
     .filter((g) => g.luces.some((n) => posibles.includes(n)))
@@ -3371,7 +3643,8 @@ function panelErrorProg(trabajo, texto) {
 
 function pedidoProg() {
   return { id: editorProg.id, hora: `${dosCifras(Number(elProg("hora").value))}:${dosCifras(Number(elProg("minuto").value))}`,
-           dias: [...editorProg.dias], prender: editorProg.prender, luces: [...editorProg.luces], fades: fadesProg() };
+           dias: [...editorProg.dias], prender: editorProg.prender, luces: [...editorProg.luces], fades: fadesProg(),
+           colores: coloresProg(), apagados: apagadosProg() };
 }
 
 function horaMalaProg() {
@@ -3387,6 +3660,7 @@ function problemaProg() {
   const mayor = Math.max(0, ...Object.values(fadesProg()));
   const hora = Number(elProg("hora").value) * 60 + Number(elProg("minuto").value);
   if (mayor && editorProg.prender && hora < mayor) return "Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.";
+  if (Object.values(apagadosProg()).some((a) => hora + a.queda + a.fade >= 1440)) return "Se apagaría al día siguiente: elegí menos minutos u otra hora.";
   if (mayor && !editorProg.prender && hora + mayor >= 24 * 60) return "Con ese fade terminaría al día siguiente: elegí menos minutos u otra hora.";
   return "";
 }
@@ -3568,13 +3842,39 @@ elProg("campos").addEventListener("click", (e) => {
   dibujarEditorProg();
 });
 elProg("luces").addEventListener("change", (e) => {
-  if (e.target.matches("select")) editorProg.fades[e.target.dataset.luz] = Number(e.target.value);
-  else editorProg.luces[e.target.checked ? "add" : "delete"](e.target.value);
+  editorProg.luces[e.target.checked ? "add" : "delete"](e.target.value);
   elProg("error").textContent = "";
   dibujarEditorProg();
 });
+elProg("opciones").addEventListener("input", (e) => {
+  // Las barras de color avisan por su campo oculto
+  const campo = e.target.dataset.parte ? e.target.closest(".barras-color").querySelector('[type="hidden"]') : e.target;
+  const { luz: n, que } = campo.dataset, valor = campo.value;
+  if (que === "fade") {
+    editorProg.fades[n] = Number(valor);
+    dibujarOpcionesProg(); // con fade cambia qué se puede elegir
+  } else if (que === "queda") {
+    if (Number(valor)) editorProg.apagados[n] = { fade: 0, ...editorProg.apagados[n], queda: Number(valor) };
+    else delete editorProg.apagados[n];
+    dibujarOpcionesProg();
+  } else if (que === "salida") editorProg.apagados[n] = { ...editorProg.apagados[n], fade: Number(valor) };
+  else if (que === "color") editorProg.colores[n] = { ...editorProg.colores[n], color: deHex(valor) };
+  else if (que === "brillo") {
+    editorProg.colores[n] = { ...editorProg.colores[n], brillo: Number(valor) };
+    e.target.nextElementSibling.textContent = valor + " %";
+  } else {
+    if (valor) editorProg.colores[n] = { color: [255, 140, 40], brillo: 100 };
+    else delete editorProg.colores[n];
+    dibujarOpcionesProg();
+  }
+  elProg("error").textContent = "";
+  dibujarCuandoProg();
+});
 for (const id of ["hora", "minuto"]) elProg(id).addEventListener("input", dibujarCuandoProg);
-elProg("lista").addEventListener("click", (e) => abrirFilaProg(e.target.closest("tr[data-prog], tr[data-trabajo]")));
+elProg("lista").addEventListener("click", (e) => {
+  const fila = e.target.closest("tr[data-prog], tr[data-trabajo]");
+  if (fila) abrirFila(fila);
+});
 elProg("lista").addEventListener("keydown", (e) => {
   if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr[data-prog], tr[data-trabajo]")) return;
   e.preventDefault();
@@ -3601,7 +3901,8 @@ function seguirProgramaciones() {
   const nombres = new Set();
   for (const p of programaciones.programaciones) {
     // Con fade también cambian al empezar a subir o al terminar de bajar
-    const corridas = new Set([0, ...Object.values(p.fades).map((m) => (p.prender ? -m : m))]);
+    const corridas = new Set([0, ...Object.values(p.fades).map((m) => (p.prender ? -m : m)),
+                              ...Object.values(p.apagados).flatMap((a) => [a.queda, a.queda + a.fade])]);
     for (const atras of [0, 1]) { // hoy y ayer (una de las 23:59 se relee pasada la medianoche)
       const cuando = new Date(ahora);
       cuando.setDate(cuando.getDate() - atras);
@@ -3674,16 +3975,20 @@ async function iniciar() {
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
-  // La sección Horarios está siempre; cada luz se lee recién al desplegar su bloque
-  dibujarHorarios();
-  if (luces.some((l) => l.tieneHorarios)) avisarPausadosVencidos(); // solo lee el archivo de pausados
+  // Horarios: cada luz se lee recién al desplegar su bloque. Si ninguna los maneja, no se muestra
+  const hayHorarios = luces.some((l) => l.tieneHorarios);
+  document.getElementById("seccion-horarios").hidden = !hayHorarios;
+  if (hayHorarios) {
+    dibujarHorarios();
+    avisarPausadosVencidos(); // solo lee el archivo de pausados
+    cargarProgramaciones(); // solo lee el archivo: no consulta ninguna luz
+    setInterval(seguirProgramaciones, 2000);
+  }
   cargarMoods();
   cargarGrupos();
-  cargarProgramaciones(); // solo lee el archivo: no consulta ninguna luz
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras
   // Avisa al servidor que la ventana sigue abierta
   setInterval(() => api("/api/latido").catch(() => {}), 30000);
-  setInterval(seguirProgramaciones, 2000);
 }
 
 // Al cerrar la ventana, avisa para que la app termine enseguida.

@@ -1,0 +1,67 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+// El código es el mismo de la app de Windows: se copia al compilar. La lista es cerrada a
+// propósito: así ningún archivo con claves (devices.json, tuya_nube.json...) entra al APK.
+def REPO = rootProject.projectDir.parentFile
+def MODULOS = ["servidor", "luces_lib", "luces_demo", "grupos", "moods", "horarios", "horarios_tuya",
+               "planes_tuya", "pausas_tuya", "pausados", "programaciones", "respaldos", "nube_tuya"]
+def COPIA = layout.buildDirectory.dir("codigo-de-la-app")
+
+def copiarCodigo = tasks.register("copiarCodigo", Sync) {
+    from(REPO) { MODULOS.each { include "${it}.py" } }
+    from(new File(REPO, "web")) {
+        into "web"
+        include "index.html", "app.js", "estilos.css", "logo.svg"
+    }
+    into COPIA
+}
+
+android {
+    namespace = "app.hilights"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.hilights.prueba"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 13
+        versionName = "0.13-prueba"
+        ndk { abiFilters "arm64-v8a" }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions { unitTests { includeAndroidResources = true } }
+}
+
+// Pruebas del widget y del botón en la compu, sin celular: gradle :app:testDebugUnitTest
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.16"
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        // Python 3.12 de la compu, solo para compilar (en local.properties: python312=C:/...)
+        def props = new Properties()
+        def locales = rootProject.file("local.properties")
+        if (locales.exists()) locales.withInputStream { props.load(it) }
+        if (props["python312"]) buildPython(props["python312"])
+        pip {
+            install "Flask==3.1.3"
+            install "flux_led==1.2.0"
+            install "tinytuya==1.21.2"
+        }
+    }
+    sourceSets {
+        getByName("main") { srcDir(COPIA.get().asFile) }
+    }
+}
+
+tasks.configureEach {
+    if (it.name ==~ /(merge|generate|extract).*Python.*/) it.dependsOn(copiarCodigo)
+}

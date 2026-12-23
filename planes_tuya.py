@@ -35,9 +35,9 @@ NOMBRES = {"dom": "domingo", "lun": "lunes", "mar": "martes", "mie": "miércoles
 FORMA = {"31": (2, 11), "32": (2, 12)}
 DP = {"sueno": "31", "despertar": "32"}  # claves de la app → número de dato
 
-# El tono todavía no se puede cambiar desde la app: su escritura no está probada.
-# Cuando se confirme, alcanza con poner True (la pantalla y el servidor lo habilitan).
-TONO_EDITABLE = False
+# El tono se puede elegir: probado en el Velador el 23/12/2026 con un despertar en azul
+# (escribir_color_tuya.py). Con False, la pantalla y el servidor lo deshabilitan.
+TONO_EDITABLE = True
 
 TRANSICIONES = range(5, 121, 5)        # minutos: de 5 a 120, de 5 en 5
 DURACIONES = range(0, 121, 5)          # despertar: 0 = no se apaga sola, después de 5 a 120
@@ -238,12 +238,12 @@ def _entero(valor, nombre, permitidos):
 CAMPOS = ("inicio", "dias", "transicion", "duracion", "tono", "saturacion", "valor")
 
 
-def con_cambios(b, dato, n, cambios):
+def con_cambios(b, dato, n, cambios, con_tono=False):
     """El valor con los campos pedidos del plan n cambiados (varios a la vez); el resto idéntico.
 
     cambios: inicio ("HH:MM", la hora en que empieza, como la muestra la pantalla),
     dias (7 booleanos, lunes primero), transicion y duracion (minutos), saturacion,
-    valor (brillo) y tono (solo si TONO_EDITABLE). Valida rangos, al menos un día y que el
+    valor (brillo) y tono (solo si TONO_EDITABLE o con_tono). Valida rangos, al menos un día y que el
     plan termine dentro del día. Errores: ErrorPlan.
     """
     _, p, ini, tam, tipo = _plan(b, dato, n)
@@ -258,7 +258,7 @@ def con_cambios(b, dato, n, cambios):
     color = {"tono", "saturacion", "valor"} & set(cambios)
     if color and motivo == "modo blanco":
         raise ErrorPlan("El color de este plan se edita en SmartLife (modo blanco).")
-    if "tono" in cambios and not TONO_EDITABLE:
+    if "tono" in cambios and not (TONO_EDITABLE or con_tono):
         raise ErrorPlan("El tono todavía no se puede cambiar desde la app: cambialo en SmartLife.")
     if "duracion" in cambios and tipo != "despertar":
         raise ErrorPlan("Los planes de sueño no tienen duración.")
@@ -321,23 +321,23 @@ def firma(b, dato, n):
     return (b[ini + 1: ini + 5] + b[ini + 11: ini + tam]).hex().upper()
 
 
-def con_plan_nuevo(b, dato, cambios):
+def con_plan_nuevo(b, dato, cambios, con_tono=False):
     """El valor con un plan más, activo y al final; los de antes quedan idénticos. El color se
-    copia de otro plan del mismo tipo (el tono no se puede elegir desde la app)."""
+    copia de otro plan del mismo tipo, salvo lo que venga en los cambios."""
     cab, tam = FORMA[DP[dato]]
     lista = planes(b, cab, tam)
     if lista is None:
         raise ErrorPlan("El valor actual no encaja con el formato conocido.")
     tipo = PLANES[DP[dato]]
     if len(lista) >= MAXIMO:
-        raise ErrorPlan(f"Ya tiene {len(lista)} planes de {tipo}, que es el máximo: borrá uno en SmartLife.")
+        raise ErrorPlan(f"Ya tiene {len(lista)} planes de {tipo}, que es el máximo: borrá uno primero.")
     modelo = next((p for p in sorted(lista, key=lambda p: p["activado"] != 1)
                    if not motivo_solo_smartlife(p) and p["valor"]), None)
     if modelo is None:
         raise ErrorPlan(f"Falta un plan de {tipo} con color para copiarle el color: creá uno en SmartLife.")
     ini = cab + modelo["n"] * tam
     mas = b[:cab - 1] + bytes([len(lista) + 1]) + b[cab:] + b"\x01" + b[ini + 1: ini + tam]
-    nuevo = con_cambios(mas, dato, len(lista), cambios)
+    nuevo = con_cambios(mas, dato, len(lista), cambios, con_tono)
     if nuevo[:cab - 1] != b[:cab - 1] or nuevo[cab:len(b)] != b[cab:] or len(nuevo) != len(b) + tam:
         raise ErrorPlan("Error interno: cambiaría otros planes. No se escribió nada.")
     return nuevo

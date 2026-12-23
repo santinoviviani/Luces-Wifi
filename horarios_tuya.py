@@ -9,6 +9,7 @@ Campos de la nube (documentación de Tuya, "Query Scheduled Task"):
   time "HH:MM", loops "1111111" (7 dígitos, empieza el domingo; 1 = ese día),
   date "YYYYMMDD" (para los de una sola vez), functions [{code, value}], enable (bool).
 """
+import colorsys
 import datetime
 import hashlib
 import json
@@ -17,6 +18,41 @@ import re
 import horarios
 
 OTRO = "Otro (editar en SmartLife)"
+
+
+# ---------- Prender con un color ----------
+# APAGADO: hoy ninguna luz tiene color_horarios. Probado en el Velador el 23/12/2026: la nube
+# rechaza colour_data_v2 en un horario, y colour_data lo guarda pero la luz no toma el color.
+
+def funciones_de(datos, con_color=False):
+    """Lo que hace el horario pedido: {prender, color [r,g,b] y brillo si se eligió} → functions."""
+    lista = [{"code": "switch_led", "value": datos["prender"]}]
+    if not datos["prender"] or datos.get("color") is None:
+        return lista
+    if not con_color:
+        raise ErrorHorario("En esta luz todavía no se puede elegir el color.")
+    color, brillo = datos["color"], datos.get("brillo")
+    if not (isinstance(color, list) and len(color) == 3 and all(type(c) is int and 0 <= c <= 255 for c in color)
+            and max(color) > 0 and type(brillo) is int and 1 <= brillo <= 100):
+        raise ErrorHorario("El color o el brillo no son válidos.")
+    h, s, _ = colorsys.rgb_to_hsv(*(c / 255 for c in color))
+    return lista + [{"code": "work_mode", "value": "colour"},
+                    {"code": "colour_data_v2", "value": {"h": round(h * 360) % 360, "s": round(s * 1000), "v": brillo * 10}}]
+
+
+def _color(funciones):
+    """(color a intensidad máxima, brillo) si el horario prende con un color, o None."""
+    try:
+        f = {x["code"]: x["value"] for x in funciones}
+        c = f["colour_data_v2"]
+        if len(funciones) != 3 or f["switch_led"] is not True or f["work_mode"] != "colour" or not isinstance(c, dict):
+            return None
+        if not (0 <= c["h"] <= 360 and 0 <= c["s"] <= 1000 and 10 <= c["v"] <= 1000):
+            return None
+        rgb = colorsys.hsv_to_rgb(c["h"] / 360, c["s"] / 1000, 1)
+        return [round(x * 255) for x in rgb], round(c["v"] / 10)
+    except (KeyError, TypeError):
+        return None
 
 
 class ErrorNube(Exception):
@@ -85,7 +121,7 @@ def _accion(funciones):
     return OTRO, True
 
 
-def fila(h, ahora):
+def fila(h, ahora, con_color=False):
     """Un horario de la nube → fila de la pantalla (misma forma de días que la Magic Home).
     "editable": se puede editar en la app (hora, días y prender o apagar); si no,
     "motivo" dice por qué (y se edita en SmartLife)."""
@@ -93,6 +129,9 @@ def fila(h, ahora):
     mascara = _mascara(h.get("loops"))
     fecha = _fecha(h.get("date"))
     accion, otro = _accion(h.get("functions"))
+    color = _color(h.get("functions")) if con_color else None
+    if color:
+        accion, otro = "Prender", False
     activo = h.get("enable") if isinstance(h.get("enable"), bool) else None
     dias = texto = texto_fecha = None
     vencido = False
@@ -109,16 +148,17 @@ def fila(h, ahora):
             "fecha": texto_fecha, "accion": accion, "otro": otro, "activo": activo, "vencido": vencido,
             "sin_dias": not mascara and not fecha, "una_vez": not mascara and bool(fecha),
             "editable": not motivo, "motivo": motivo,
-            "prender": None if otro else accion == "Prender"}
+            "prender": None if otro else accion == "Prender",
+            "color": color[0] if color else None, "brillo": color[1] if color else None}
 
 
-def filas(resultado, ahora=None):
+def filas(resultado, ahora=None, con_color=False):
     """Todas las filas, ordenadas por hora (las que no tienen hora, al final). Cada una con
     "n": su lugar en la lista de la nube."""
     ahora = ahora or datetime.datetime.now()
     lista = []
     for n, h in enumerate(lista_de_horarios(resultado)):
-        f = fila(h, ahora)
+        f = fila(h, ahora, con_color)
         f["n"] = n
         lista.append(f)
     lista.sort(key=lambda f: (f["hora"] or "99:99", f["n"]))
@@ -218,20 +258,20 @@ def _cuando(hora, loops, ahora):
     return {"loops": "0000000", "date": dia.strftime("%Y%m%d")}
 
 
-def cuerpo_nuevo(datos, zona_luz, ahora):
+def cuerpo_nuevo(datos, zona_luz, ahora, con_color=False):
     """El cuerpo para crear un horario (sin ID). Errores: ErrorHorario."""
     hora, loops = _pedido(datos)
     if not zona_luz:
         raise ErrorHorario("No se sabe la zona horaria de esta luz (ningún horario la dice, o dicen distintas): "
                            "creá el primero en SmartLife.")
     return {"alias_name": NOMBRE_NUEVO, "time": hora.strftime("%H:%M"), "timezone_id": zona_luz,
-            **_cuando(hora, loops, ahora), "functions": [{"code": "switch_led", "value": datos["prender"]}]}
+            **_cuando(hora, loops, ahora), "functions": funciones_de(datos, con_color)}
 
 
-def cuerpo_editado(h, datos, zona_luz, ahora):
+def cuerpo_editado(h, datos, zona_luz, ahora, con_color=False):
     """El horario completo con la hora, los días y la acción nuevos (la nube pide todo).
     El nombre va tal como está (vacío, si lo está). Errores: ErrorHorario."""
-    f = fila(h, ahora)
+    f = fila(h, ahora, con_color)
     if not f["editable"]:
         raise ErrorHorario(f"Este horario se edita en SmartLife ({f['motivo'].lower()}). No se cambió nada.")
     hora, loops = _pedido(datos)
@@ -240,7 +280,7 @@ def cuerpo_editado(h, datos, zona_luz, ahora):
         raise ErrorHorario("No se sabe la zona horaria de este horario: se edita en SmartLife.")
     cuerpo = {"timer_id": id_de(h), "alias_name": h.get("alias_name") or "", "time": hora.strftime("%H:%M"),
               "timezone_id": zona_h, **_cuando(hora, loops, ahora),
-              "functions": [{"code": "switch_led", "value": datos["prender"]}]}
+              "functions": funciones_de(datos, con_color)}
     if h.get("category"):
         cuerpo["category"] = h["category"]
     return cuerpo

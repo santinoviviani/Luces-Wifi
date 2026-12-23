@@ -6,7 +6,8 @@ y qué se esperaba que quedara. No guarda la IP ni claves.
 """
 import datetime, json, os, re, tempfile
 
-CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "respaldos_horarios")
+CARPETA = os.path.join(os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__)),
+                       "respaldos_horarios")
 VERSION = 1
 
 

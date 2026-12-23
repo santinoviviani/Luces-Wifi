@@ -149,7 +149,7 @@ class Prueba:
             print("  Con este cuerpo:")
             for linea in self.oculto(cuerpo).splitlines():
                 print("    " + linea)
-        if self.entrada(f"  Escribí {PALABRA} para mandarlo (otra cosa corta la prueba): ").strip() != PALABRA:
+        if self.entrada(f"  Escribí {PALABRA} para mandarlo (otra cosa corta la prueba): ").strip().upper() != PALABRA:
             raise Cortado()
 
     # ---------- resguardos ----------
