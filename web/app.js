@@ -3429,6 +3429,48 @@ function abrirFilaProg(fila) {
   if (p) abrirProgramacion(p);
 }
 
+// Los horarios los ejecutan las luces y la app no se entera: a la hora de cada programación
+// relee las suyas (solo lee), para que la pantalla principal muestre cómo quedaron. Varias
+// veces, porque la nube puede tardar y el reloj de una Magic Home puede estar algo corrido.
+const RELEER_A_LOS = [3, 20, 65]; // segundos después de la hora
+let programacionesVistasHasta = Date.now();
+
+function seguirProgramaciones() {
+  const desde = programacionesVistasHasta, ahora = Date.now();
+  programacionesVistasHasta = ahora;
+  const nombres = new Set();
+  for (const p of programaciones.programaciones) {
+    for (const atras of [0, 1]) { // hoy y ayer (una de las 23:59 se relee pasada la medianoche)
+      const cuando = new Date(ahora);
+      cuando.setDate(cuando.getDate() - atras);
+      cuando.setHours(Number(p.hora.slice(0, 2)), Number(p.hora.slice(3, 5)), 0, 0);
+      if (!p.dias[(cuando.getDay() + 6) % 7]) continue; // dias empieza el lunes
+      if (RELEER_A_LOS.some((s) => cuando.getTime() + s * 1000 > desde && cuando.getTime() + s * 1000 <= ahora)) {
+        p.luces.forEach((l) => nombres.add(l.nombre));
+      }
+    }
+  }
+  luces.filter((l) => nombres.has(l.nombre)).forEach(releerCallada);
+}
+
+// Relee sin mostrar «Consultando…». Si hay una orden en camino gana la orden, y si la luz no
+// contesta queda como estaba.
+async function releerCallada(luz) {
+  if (luz.estado === "consultando" || Object.keys(luz.pedido).length) return;
+  const version = luz.version;
+  try {
+    const r = await api(`/api/luces/${luz.id}`);
+    if (luz.version !== version || !r.controles) return;
+    if (!luz.controles || luz.controles.encendida !== r.controles.encendida) soltarMoodActivo();
+    luz.controles = r.controles;
+    luz.estado = "ok";
+    luz.aviso = "";
+    actualizar(luz);
+  } catch {
+    // se vuelve a intentar en la próxima relectura
+  }
+}
+
 async function avisarPausadosVencidos() {
   try {
     const r = await api("/api/horarios/pausados-vencidos");
@@ -3478,6 +3520,7 @@ async function iniciar() {
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras
   // Avisa al servidor que la ventana sigue abierta
   setInterval(() => api("/api/latido").catch(() => {}), 30000);
+  setInterval(seguirProgramaciones, 2000);
 }
 
 // Al cerrar la ventana, avisa para que la app termine enseguida.

@@ -120,9 +120,10 @@ Arreglo (pausa de más en la Cama): la verificación después de escribir relee 
 6. Tuya: crear, editar y activar. (Hecho en 5c y 5d.)
 
 ### Programación grupal (diseño aprobado; en preparación)
-- **Primera versión, sin fade: hecha y habilitada; probada con la demo, falta probarla con las luces reales (primero Velador y Techo).** Las tres luces usan horarios simples a la misma hora (el Velador, uno de la nube); el fade del Velador se suma cuando se pruebe el cuarto despertar. Prender es «como estaba» (sin color). Pide al menos un día.
+- **Primera versión, sin fade: hecha y habilitada; probada por Tino con el Velador y el Techo reales; falta la Cama.** Las tres luces usan horarios simples a la misma hora (el Velador, uno de la nube); el fade del Velador se suma cuando se pruebe el cuarto despertar. Prender es «como estaba» (sin color). Pide al menos un día.
   - Guardar primero revisa: lee todas las luces a la vez y no escribe. Si algo reemplaza un horario, borra uno vencido, falla o el reloj está corrido más de 1 minuto, lo muestra y pide confirmar; si no, guarda directo. Con los 6 lugares de una Magic Home ocupados se elige cuál reemplazar (nunca uno de otra programación); el reemplazado se pierde (queda en el respaldo).
   - Escribe de a una luz, con los mismos resguardos que un horario suelto. Si una falla, las demás siguen: «Reintentar» escribe solo lo que falta y «Deshacer todo» vuelve cada luz a como estaba (solo si sigue como la dejó la app, y mientras la app esté abierta). La fila dice «Falta en…» o «Falta sacarla de…».
+  - A la hora de cada programación, con la app abierta, se releen sus luces (a los 3, 20 y 65 segundos, solo lectura) para que la pantalla principal muestre cómo quedaron.
   - Si una luz ya tenía un horario igual, se usa ese (y se borra con la programación). Guardar deja activos los horarios. Un horario pausado en la app (Magic Home) hay que prenderlo antes de cambiar su programación.
 - Una sola celda, arriba de Horarios, para programar varias luces a la vez: hora, días, acción (prender o apagar) y qué luces participan. La app escribe un horario o plan en cada luz, que lo ejecuta sola (con la compu apagada).
 - La hora es cuándo las luces quedan prendidas (prender) o cuándo empiezan a bajar (apagar).
