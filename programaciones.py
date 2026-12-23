@@ -4,10 +4,12 @@ Archivo: %APPDATA%\\LucesWifi\\programaciones.json (fuera del repo). Sin claves,
 Cada programación guarda la hora, los días, si prende o apaga y sus piezas: una por luz, con
   luz        el nombre de la luz
   tipo       "magic" o "tuya"
+  medio      "horario" (simple, de golpe) o, con fade, "despertar" o "sueno" (un plan de la Tuya)
   contenidos cómo reconocer su horario en la luz (Magic Home: sus bytes; Tuya: la huella de
-             horarios_tuya.contenido). Vacío: no se llegó a escribir. Más de uno: no se sabe
+             horarios_tuya.contenido; planes: planes_tuya.firma). Vacío: no se llegó a escribir. Más de uno: no se sabe
              cuál quedó (se mandó un cambio y no se pudo verificar)
   estado     "ok", "falta" (hay que escribirlo) o "sacar" (hay que borrarlo de la luz)
+"fades" dice cuántos minutos de fade tiene cada luz (las que no están, de golpe).
 Los horarios los ejecutan las luces: este archivo solo dice cuáles van juntos.
 """
 import copy, datetime, json, os, re, tempfile, threading, uuid
@@ -15,6 +17,8 @@ import copy, datetime, json, os, re, tempfile, threading, uuid
 VERSION = 1
 NOMBRE = "programaciones.json"
 ESTADOS = ("ok", "falta", "sacar")
+MEDIOS = ("horario", "despertar", "sueno")
+FADES = range(5, 121, 5)  # minutos
 _CANDADO = threading.Lock()
 
 
@@ -38,12 +42,50 @@ def validar_pedido(datos):
         raise ValueError("Elegí al menos un día.")
     if not isinstance(prender, bool):
         raise ValueError("Elegí si prende o apaga.")
-    return {"hora": hora, "dias": list(dias), "prender": prender}
+    fades = datos.get("fades") or {}
+    if not isinstance(fades, dict) or not all(isinstance(n, str) and type(m) is int and (m == 0 or m in FADES)
+                                              for n, m in fades.items()):
+        raise ValueError("Los minutos de fade van de 5 a 120, de 5 en 5.")
+    fades = {n: m for n, m in fades.items() if m}
+    if fades:
+        minutos, mayor = int(hora[:2]) * 60 + int(hora[3:]), max(fades.values())
+        if prender and minutos < mayor:
+            raise ValueError("Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.")
+        if not prender and minutos + mayor >= 24 * 60:
+            raise ValueError("Con ese fade terminaría al día siguiente: elegí menos minutos u otra hora.")
+    return {"hora": hora, "dias": list(dias), "prender": prender, "fades": fades}
+
+
+def clave(luz, medio):
+    """Identifica una pieza dentro de la programación."""
+    return luz if medio == "horario" else f"{luz}|{medio}"
+
+
+def deseos(pedido, nombres):
+    """{clave: (luz, medio, qué escribir)}. Con fade, un plan: al prender termina a la hora de la
+    programación; al apagar empieza a esa hora. Sin fade, un horario simple: prende a la hora, y
+    apaga cuando termina el último fade."""
+    fades = {n: m for n, m in pedido["fades"].items() if n in nombres}
+    hora = int(pedido["hora"][:2]) * 60 + int(pedido["hora"][3:])
+    texto = lambda m: f"{m // 60:02d}:{m % 60:02d}"
+    simple = hora if pedido["prender"] else hora + max(fades.values(), default=0)
+    salida = {}
+    for n in nombres:
+        if n in fades:
+            medio = "despertar" if pedido["prender"] else "sueno"
+            q = {"inicio": texto(hora - fades[n] if pedido["prender"] else hora), "dias": pedido["dias"],
+                 "transicion": fades[n]}
+            if pedido["prender"]:
+                q["duracion"] = 0  # queda prendida
+        else:
+            medio, q = "horario", {"hora": texto(simple), "dias": pedido["dias"], "prender": pedido["prender"]}
+        salida[clave(n, medio)] = (n, medio, q)
+    return salida
 
 
 def _pieza_valida(p):
     return (isinstance(p, dict) and isinstance(p.get("luz"), str) and p["luz"] != ""
-            and p.get("tipo") in ("magic", "tuya") and p.get("estado") in ESTADOS
+            and p.get("tipo") in ("magic", "tuya") and p.get("medio", "horario") in MEDIOS and p.get("estado") in ESTADOS
             and isinstance(p.get("contenidos"), list)
             and all(isinstance(c, str) and re.fullmatch(r"[0-9A-F]+", c) for c in p["contenidos"]))
 
@@ -72,6 +114,9 @@ def leer(ruta):
     for k, e in enumerate(datos["programaciones"], start=1):
         if not _valida(e):
             raise ProgramacionesIlegibles(f"la programación número {k} está dañada")
+        e.setdefault("fades", {})  # las guardadas antes del fade no lo tienen
+        for p in e["piezas"]:
+            p.setdefault("medio", "horario")
     return datos["programaciones"]
 
 
@@ -116,7 +161,7 @@ def buscar(lista, id_):
     return next((e for e in lista if e["id"] == id_), None)
 
 
-def reclamados(lista, luz, salvo=None):
+def reclamados(lista, luz, medio, salvo=None):
     """Los contenidos que otras programaciones tienen en esa luz."""
-    return {c for e in lista if e["id"] != salvo for p in e["piezas"] if p["luz"] == luz
+    return {c for e in lista if e["id"] != salvo for p in e["piezas"] if p["luz"] == luz and p["medio"] == medio
             for c in p["contenidos"]}

@@ -309,6 +309,47 @@ def con_cambios(b, dato, n, cambios):
     return nuevo
 
 
+# ---------- Agregar y sacar planes (programaciones con fade) ----------
+
+MAXIMO = 4  # planes por dato
+
+
+def firma(b, dato, n):
+    """Cuándo actúa un plan (días, transición, hora y duración), en hex: para reconocer el de una
+    programación aunque se le cambie el color o se lo apague."""
+    _, _, ini, tam, _ = _plan(b, dato, n)
+    return (b[ini + 1: ini + 5] + b[ini + 11: ini + tam]).hex().upper()
+
+
+def con_plan_nuevo(b, dato, cambios):
+    """El valor con un plan más, activo y al final; los de antes quedan idénticos. El color se
+    copia de otro plan del mismo tipo (el tono no se puede elegir desde la app)."""
+    cab, tam = FORMA[DP[dato]]
+    lista = planes(b, cab, tam)
+    if lista is None:
+        raise ErrorPlan("El valor actual no encaja con el formato conocido.")
+    tipo = PLANES[DP[dato]]
+    if len(lista) >= MAXIMO:
+        raise ErrorPlan(f"Ya tiene {len(lista)} planes de {tipo}, que es el máximo: borrá uno en SmartLife.")
+    modelo = next((p for p in sorted(lista, key=lambda p: p["activado"] != 1)
+                   if not motivo_solo_smartlife(p) and p["valor"]), None)
+    if modelo is None:
+        raise ErrorPlan(f"Falta un plan de {tipo} con color para copiarle el color: creá uno en SmartLife.")
+    ini = cab + modelo["n"] * tam
+    mas = b[:cab - 1] + bytes([len(lista) + 1]) + b[cab:] + b"\x01" + b[ini + 1: ini + tam]
+    nuevo = con_cambios(mas, dato, len(lista), cambios)
+    if nuevo[:cab - 1] != b[:cab - 1] or nuevo[cab:len(b)] != b[cab:] or len(nuevo) != len(b) + tam:
+        raise ErrorPlan("Error interno: cambiaría otros planes. No se escribió nada.")
+    return nuevo
+
+
+def sin_plan(b, dato, n):
+    """El valor sin el plan n; los demás quedan idénticos y en el mismo orden."""
+    lista, _, ini, tam, _ = _plan(b, dato, n)
+    cab = FORMA[DP[dato]][0]
+    return b[:cab - 1] + bytes([len(lista) - 1]) + b[cab:ini] + b[ini + tam:]
+
+
 def proxima_vuelta(b, dato, n, ahora):
     """Cuándo reactivar un plan apagado «solo esta vez»: el final del próximo disparo + 1 minuto.
 

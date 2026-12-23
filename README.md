@@ -1,6 +1,6 @@
-# Luces WiFi
+<h1><img src="web/logo.svg" width="56" align="center" alt=""> Hi-lights</h1>
 
-![Ventana de Luces WiFi con tarjetas de luces en naranja, blanco cálido y turquesa, una con las barras de tono y saturación abiertas, una luz apagada, otra que no responde, un grupo abajo y los moods como círculos a la izquierda](docs/captura.png)
+![Ventana de Hi-lights con las tarjetas de las luces, los grupos, los horarios y los moods como círculos a la izquierda](docs/captura.png)
 
 *Captura del modo demo (`python app.py --demo`), con luces simuladas.*
 
@@ -12,7 +12,7 @@ vez, para conseguir las claves de las luces.)
 ## Por qué existe
 
 Cada marca trae su app (Magic Home, SmartLife/Tuya), con publicidad y sin forma de
-manejar todas juntas. Luces WiFi las junta en una sola ventana.
+manejar todas juntas. Hi-lights las junta en una sola ventana.
 
 ## Qué hace hoy
 
@@ -174,7 +174,7 @@ Si la app no abre, el motivo queda en `%LOCALAPPDATA%\LucesWifi\errores.log`
 ## Limitaciones conocidas
 
 - Solo Windows, y solo funciona con la app abierta.
-- Si cambiás una luz desde otra app (SmartLife, Magic Home), Luces WiFi no se entera
+- Si cambiás una luz desde otra app (SmartLife, Magic Home), Hi-lights no se entera
   hasta volver a leerla. Deshacer vuelve al último estado que la app conocía.
 - Si una luz está en un efecto (por ejemplo, la Magic Home), no informa su color ni
   su brillo: se puede prender y apagar, pero no se puede guardar en un mood, y

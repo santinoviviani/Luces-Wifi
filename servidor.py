@@ -62,6 +62,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     POR_NOMBRE = {luz.nombre: luz for luz in LUCES}
     # Una orden por vez por luz: las Tuya rechazan dos conexiones al mismo tiempo
     CANDADOS = {luz.nombre: threading.Lock() for luz in LUCES}
+    # Lo que se hace por la nube de Tuya no usa la conexión local: tiene su propio candado, así
+    # se puede manejar la luz mientras se guardan sus horarios
+    CANDADOS_NUBE = {luz.nombre: threading.Lock() for luz in LUCES}
     CANDADO_GRUPOS = threading.Lock()
 
     nombres = [luz.nombre for luz in LUCES]
@@ -287,7 +290,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         # las filas y una huella de cada valor (para detectar cambios): nunca los bytes.
         planes = planes_error = planes_aviso = None
         try:
-            with CANDADOS[luz.nombre]:
+            with CANDADOS_NUBE[luz.nombre]:
                 lista = horarios_tuya.lista_de_horarios(luz.leer_horarios_nube())
                 # Con el candado tomado: ninguna escritura puede estar a mitad de camino
                 vista_nube = datos_horarios_nube(luz, lista)
@@ -1018,7 +1021,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 pass
         return vista, None
 
-    def escribir_plan(luz, dato, huella, transformar, motivo):
+    def escribir_plan(luz, dato, huella, transformar, motivo, otro_largo=False):
         """Con el candado de la luz tomado. Devuelve el estado releído (o el leído, si no
         hizo falta escribir). Errores: Problema (con el texto para la pantalla)."""
         codigo = planes_tuya.CODIGO[dato]
@@ -1040,7 +1043,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             raise Problema(str(e), 400)
         if nuevo == antes:
             return estado
-        if len(nuevo) != len(antes) or planes_tuya.planes(nuevo, *planes_tuya.FORMA[planes_tuya.DP[dato]]) is None:
+        # otro_largo: se agrega o se saca un plan (programaciones con fade)
+        if (len(nuevo) != len(antes) and not otro_largo) or planes_tuya.planes(nuevo, *planes_tuya.FORMA[planes_tuya.DP[dato]]) is None:
             raise Problema("Error interno: el valor armado no encaja con el formato. No se cambió nada.", 500)
         try:
             respaldo = respaldos.guardar(luz.nombre, motivo, {
@@ -1115,7 +1119,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                     raise planes_tuya.ErrorPlan("Este plan no tiene días: solo se puede apagar hasta que lo prendas.")
             return planes_tuya.con_activado(b, dato, n, activo)
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 estado = escribir_plan(luz, dato, huella, transformar, "prender plan" if activo else "apagar plan")
             except Problema as p:
@@ -1152,7 +1156,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             info["vuelve"] = planes_tuya.proxima_vuelta(nuevo, dato, n, datetime.datetime.now())
             return nuevo
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 estado = escribir_plan(luz, dato, huella, transformar, "editar plan")
             except Problema as p:
@@ -1179,7 +1183,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         if luz is None or guardado is None or guardado[0] != luz.nombre:
             return error("Ya no se puede volver desde acá: usá el respaldo.", 404)
         _, dato, antes, huella = guardado
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 estado = escribir_plan(luz, dato, huella, lambda b: antes, "volver plan")
             except Problema as p:
@@ -1214,7 +1218,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 raise planes_tuya.ErrorPlan("Hay más de un plan igual")
             return planes_tuya.con_activado(b, e["dato"], numeros[0], True)
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 escribir_plan(luz, e["dato"], None, transformar, "reactivar plan solo")
             except Problema as p:
@@ -1436,7 +1440,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 return []
             return pasos_estado(luz, horarios_tuya.id_de(h), activo)
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 lista = escribir_horario_nube(luz, huella, armar, "prender horario" if activo else "apagar horario")
             except Problema as p:
@@ -1481,7 +1485,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             volver = {"tipo": "editar", "cuerpo": horarios_tuya.cuerpo_de(h), "apagar": h.get("enable") is False}
             return pasos_editar(luz, cuerpo, h.get("enable") is False, volver)
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 lista = escribir_horario_nube(luz, huella, armar, "crear horario" if n is None else "editar horario")
             except Problema as p:
@@ -1512,7 +1516,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         if pedido is None:
             return error("Pedido no válido.", 400)
         n, huella = pedido
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 lista = escribir_horario_nube(
                     luz, huella, lambda l: pasos_borrar(luz, horarios_tuya.id_de(horarios_tuya.buscar(l, n))),
@@ -1545,7 +1549,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 pasos += pasos_estado(luz, timer_id, False)
             return pasos
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 lista = escribir_horario_nube(luz, None, armar, "volver horario")
             except Problema as p:
@@ -1583,7 +1587,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             h = iguales[0]
             return [] if h.get("enable") is True else pasos_estado(luz, horarios_tuya.id_de(h), True)
 
-        with CANDADOS[luz.nombre]:
+        with CANDADOS_NUBE[luz.nombre]:
             try:
                 escribir_horario_nube(luz, None, armar, "reactivar horario solo")
             except Problema as p:
@@ -1700,15 +1704,47 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                     "pasos": pasos_estado(luz, horarios_tuya.id_de(h), True)}
         return {**p, "hace": "nada"}
 
-    def planear(luz, pieza, deseo, otras, lugar):
+    def planear_plan(luz, estado, medio, pieza, deseo, otras):
+        """Fade: qué hacer con los planes de sueño o despertar ya leídos. No escribe."""
+        b = bytes_de(estado, medio)
+        if b is None or planes_tuya.planes(b, *planes_tuya.FORMA[planes_tuya.DP[medio]]) is None:
+            raise NoSePuede("La nube no informó sus planes, o no se entienden.")
+        cuantos = b[planes_tuya.FORMA[planes_tuya.DP[medio]][0] - 1]
+        firmas = [planes_tuya.firma(b, medio, n) for n in range(cuantos)]
+        propios = (pieza or {}).get("contenidos", [])
+        n = next((k for k, f in enumerate(firmas) if f in propios), None)
+        p = {"huella": planes_tuya.huella(b), "contenido": None, "plan": None, "pisa": None, "elegir": None,
+             "antes": b, "nuevo": b}
+        if deseo is None:
+            if n is None:
+                return {**p, "hace": "nada", "nota": "Su plan ya no estaba en la luz."}
+            return {**p, "hace": "sacar", "nuevo": planes_tuya.sin_plan(b, medio, n)}
+        if n is None:
+            nuevo = planes_tuya.con_plan_nuevo(b, medio, deseo)
+            p["contenido"] = planes_tuya.firma(nuevo, medio, cuantos)
+            igual = next((k for k, f in enumerate(firmas) if f == p["contenido"] and f not in otras
+                          and planes_tuya.planes(b, *planes_tuya.FORMA[planes_tuya.DP[medio]])[k]["activado"] == 1), None)
+            if igual is not None:
+                return {**p, "hace": "nada", "nota": "Ya tenía un plan igual: se usa ese."}
+            return {**p, "hace": "crear", "nuevo": nuevo}
+        nuevo = planes_tuya.con_activado(planes_tuya.con_cambios(b, medio, n, deseo), medio, n, True)
+        return {**p, "hace": "nada" if nuevo == b else "cambiar", "nuevo": nuevo,
+                "contenido": planes_tuya.firma(nuevo, medio, n)}
+
+    def candado_prog(luz):
+        return (CANDADOS_NUBE if tipo_prog(luz) == "tuya" else CANDADOS)[luz.nombre]
+
+    def planear(luz, medio, pieza, deseo, otras, lugar):
         """Lee la luz (con su candado tomado) y planea. Cualquier problema: NoSePuede."""
         try:
+            if medio != "horario":
+                return planear_plan(luz, luz.leer_estado_nube(), medio, pieza, deseo, otras)
             if tipo_prog(luz) == "magic":
                 return planear_magic(luz, luz.leer_horarios(), pieza, deseo, otras, lugar)
             return planear_tuya(luz, lista_nube(luz), pieza, deseo, otras)
         except NoSePuede:
             raise
-        except (Problema, ValueError) as e:  # ErrorHorario es un ValueError
+        except (Problema, ValueError, horarios_tuya.ErrorNube) as e:  # ErrorHorario y ErrorPlan son ValueError
             raise NoSePuede(str(e))
         except Exception as e:
             raise NoSePuede(texto_falla(e)[0] + ".")
@@ -1736,17 +1772,22 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         for n in nombres_p:
             if n not in POR_NOMBRE or tipo_prog(POR_NOMBRE[n]) is None:
                 raise Problema(f"«{n}» no tiene horarios que se puedan programar.", 400)
+        for n in pedido["fades"]:
+            if n not in nombres_p or not getattr(POR_NOMBRE[n], "planes_nube", False):
+                raise Problema(f"«{n}» no puede hacer fade.", 400)
         return lista, entrada, pedido, nombres_p
 
     def tareas_prog(lista, entrada, pedido, nombres_p):
-        """[(luz, pieza o None, deseo o None, contenidos de otras)]: primero las que participan."""
-        piezas = {p["luz"]: p for p in (entrada or {}).get("piezas", [])}
+        """[(clave, luz, medio, pieza o None, deseo o None, contenidos de otras)]: primero lo que hay
+        que escribir y después lo que se saca (si cambia el fade, la misma luz está en los dos)."""
+        piezas = {programaciones.clave(p["luz"], p["medio"]): p for p in (entrada or {}).get("piezas", [])}
         id_ = entrada["id"] if entrada else None
-        orden = [luz.nombre for luz in LUCES if luz.nombre in nombres_p]
+        quiere = programaciones.deseos(pedido, [luz.nombre for luz in LUCES if luz.nombre in nombres_p]) if pedido else {}
+        tareas = [(c, POR_NOMBRE[n], medio, piezas.get(c), q, programaciones.reclamados(lista, n, medio, id_))
+                  for c, (n, medio, q) in quiere.items()]
         # Las que se sacan; si nunca se llegó a mandar nada a esa luz, no hay nada que sacar
-        orden += [n for n, p in piezas.items() if n not in nombres_p and n in POR_NOMBRE and p["contenidos"]]
-        return [(POR_NOMBRE[n], piezas.get(n), pedido if n in nombres_p else None,
-                 programaciones.reclamados(lista, n, id_)) for n in orden]
+        return tareas + [(c, POR_NOMBRE[p["luz"]], p["medio"], p, None, set()) for c, p in piezas.items()
+                         if c not in quiere and p["luz"] in POR_NOMBRE and p["contenidos"]]
 
     def lugar_de(datos, nombre):
         lugares = datos.get("lugares")
@@ -1755,7 +1796,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     def publica_prog(e):
         # Nunca los contenidos: alcanza con el estado de cada luz
-        return {"id": e["id"], "hora": e["hora"], "dias": e["dias"], "prender": e["prender"],
+        return {"id": e["id"], "hora": e["hora"], "dias": e["dias"], "prender": e["prender"], "fades": e["fades"],
                 "texto_dias": horarios.texto_dias(sum(bit for (bit, _, _), on in zip(horarios.DIAS, e["dias"]) if on)),
                 "luces": [{"nombre": p["luz"], "estado": p["estado"]} for p in e["piezas"]]}
 
@@ -1768,7 +1809,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     @app.get("/api/programaciones")
     def ver_programaciones():
-        return jsonify(habilitada=True, luces=[{"nombre": luz.nombre, "tipo": tipo_prog(luz)}
+        return jsonify(habilitada=True, luces=[{"nombre": luz.nombre, "tipo": tipo_prog(luz),
+                                                "fade": bool(getattr(luz, "planes_nube", False))}
                                                for luz in LUCES if tipo_prog(luz)], **lista_publica_prog())
 
     @app.post("/api/programaciones/revisar")
@@ -1781,11 +1823,11 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return problema(p)
 
         def revisar(tarea):
-            luz, pieza, deseo, otras = tarea
-            r = {"luz": luz.nombre, "sacar": deseo is None, "error": None}
+            clave, luz, medio, pieza, deseo, otras = tarea
+            r = {"clave": clave, "luz": luz.nombre, "sacar": deseo is None, "error": None}
             try:
-                with CANDADOS[luz.nombre]:
-                    p = planear(luz, pieza, deseo, otras, lugar_de(datos, luz.nombre))
+                with candado_prog(luz):
+                    p = planear(luz, medio, pieza, deseo, otras, lugar_de(datos, luz.nombre))
             except NoSePuede as e:
                 return {**r, "error": str(e)}
             r.update(hace=p["hace"], nota=p.get("nota", ""), huella=p["huella"], pisa=p["pisa"], elegir=p["elegir"],
@@ -1818,12 +1860,12 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             pasos[0].hacer = primero
         return pasos
 
-    def escribir_pieza(luz, pieza, deseo, otras, lugar, visto):
+    def escribir_pieza(luz, medio, pieza, deseo, otras, lugar, visto):
         """Escribe una luz (con su candado tomado). Devuelve (texto de la falla o "", plan o None)."""
         if not isinstance(visto, dict) or not isinstance(visto.get("huella"), str):
             return "No se pudo revisar: no se escribió nada.", None
         try:
-            p = planear(luz, pieza, deseo, otras, lugar)
+            p = planear(luz, medio, pieza, deseo, otras, lugar)
         except NoSePuede as e:
             return f"{e} No se escribió nada.", None
         p["mandado"] = False
@@ -1838,6 +1880,15 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         motivo = f"programacion {p['hace']}"
         if tipo_prog(luz) == "magic":
             return escribir_magic(luz, p, motivo), p
+        if medio != "horario":
+            def transformar(_):
+                p["mandado"] = True
+                return p["nuevo"]
+            try:
+                escribir_plan(luz, medio, visto["huella"], transformar, motivo, otro_largo=True)
+            except Problema as e:
+                return str(e), p
+            return "", p
         try:
             lista = escribir_horario_nube(luz, visto["huella"], lambda _: con_marca(p["pasos"], p), motivo)
         except Problema as e:
@@ -1866,9 +1917,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             if pedido:
                 nueva.update(pedido)
             # Antes de escribir se anota qué falta: si la app se corta a mitad, se puede seguir
-            piezas = {luz.nombre: {"luz": luz.nombre, "tipo": tipo_prog(luz),
-                                   "contenidos": list((pieza or {}).get("contenidos", [])),
-                                   "estado": "falta" if deseo else "sacar"} for luz, pieza, deseo, _ in tareas}
+            piezas = {clave: {"luz": luz.nombre, "tipo": tipo_prog(luz), "medio": medio,
+                              "contenidos": list((pieza or {}).get("contenidos", [])),
+                              "estado": "falta" if deseo else "sacar"} for clave, luz, medio, pieza, deseo, _ in tareas}
 
             def anotar():
                 nueva["piezas"] = list(piezas.values())
@@ -1879,22 +1930,28 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             except (OSError, programaciones.ProgramacionesIlegibles):
                 return error("No se pudo guardar programaciones.json: no se escribió nada en las luces.", 500)
             resultados, hechos, sin_anotar = [], [], False
-            for luz, pieza, deseo, otras in tareas:
-                with CANDADOS[luz.nombre]:
+            fallaron = set()
+            for clave, luz, medio, pieza, deseo, otras in tareas:
+                with candado_prog(luz):
                     try:
-                        falla, p = escribir_pieza(luz, pieza, deseo, otras, lugar_de(datos, luz.nombre),
-                                                  vistos.get(luz.nombre))
+                        if deseo is None and luz.nombre in fallaron:
+                            falla, p = "No se sacó su horario anterior, porque el nuevo falló.", None
+                        else:
+                            falla, p = escribir_pieza(luz, medio, pieza, deseo, otras, lugar_de(datos, luz.nombre),
+                                                      vistos.get(clave))
                     except Exception:
                         falla, p = "Error inesperado: revisá los horarios de esta luz.", None
-                q = piezas[luz.nombre]
+                if falla:
+                    fallaron.add(luz.nombre)
+                q = piezas[clave]
                 if not falla and deseo is None:
-                    del piezas[luz.nombre]
+                    del piezas[clave]
                 elif not falla:
                     q.update(contenidos=[p["contenido"]], estado="ok")
                 elif p and p.get("mandado") and p["contenido"] and p["contenido"] not in q["contenidos"]:
                     q["contenidos"].append(p["contenido"])  # no se sabe cuál de los dos quedó
                 if p and p.get("mandado"):
-                    hechos.append((luz.nombre, p))
+                    hechos.append((luz.nombre, medio, p))
                 resultados.append({"luz": luz.nombre, "ok": not falla, "texto": falla, "nota": (p or {}).get("nota", "")})
                 try:
                     anotar()
@@ -1954,6 +2011,15 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                     escribir_horario_nube(luz, None, lambda _, i=horarios_tuya.id_de(h): pasos_estado(luz, i, False), motivo)
         return ""
 
+    def deshacer_plan(luz, medio, p):
+        b = bytes_de(luz.leer_estado_nube(), medio)
+        if b == p["antes"]:
+            return ""
+        if b != p["nuevo"]:
+            return "Sus planes cambiaron después: no se tocó."
+        escribir_plan(luz, medio, planes_tuya.huella(b), lambda _: p["antes"], "deshacer programacion", otro_largo=True)
+        return ""
+
     @app.post("/api/programaciones/deshacer")
     def deshacer_programacion():
         # Después de una falla: vuelve cada luz a como estaba antes de guardar. Solo toca las
@@ -1966,29 +2032,32 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 return error("Ya no se puede deshacer desde acá: están los respaldos de cada luz.", 404)
             previa, nueva = d["previa"], d["nueva"]
             resultados, quedan = [], {}
-            for nombre, p in reversed(d["hechos"]):
+            for nombre, medio, p in reversed(d["hechos"]):
                 luz = POR_NOMBRE[nombre]
-                with CANDADOS[nombre]:
+                with candado_prog(luz):
                     try:
-                        falla = (deshacer_magic if tipo_prog(luz) == "magic" else deshacer_tuya)(luz, p)
+                        if medio != "horario":
+                            falla = deshacer_plan(luz, medio, p)
+                        else:
+                            falla = (deshacer_magic if tipo_prog(luz) == "magic" else deshacer_tuya)(luz, p)
                     except (Problema, ValueError) as e:
                         falla = str(e)
                     except Exception as e:
                         falla = texto_falla(e)[0] + "."
                 resultados.append({"luz": nombre, "ok": not falla, "texto": falla, "nota": ""})
                 if falla:
-                    quedan[nombre] = [c for c in [p["contenido"]] if c]
+                    quedan[(nombre, medio)] = [c for c in [p["contenido"]] if c]
             # Lo que se anota: la programación de antes, con lo que no se pudo volver atrás
             final = copy.deepcopy(previa) if previa else {**copy.deepcopy(nueva), "piezas": []}
-            en_previa = {x["luz"]: x for x in final["piezas"]}
-            for nombre, contenidos in quedan.items():
-                if nombre in en_previa:
-                    q = en_previa[nombre]
+            en_previa = {(x["luz"], x["medio"]): x for x in final["piezas"]}
+            for (nombre, medio), contenidos in quedan.items():
+                if (nombre, medio) in en_previa:
+                    q = en_previa[(nombre, medio)]
                     q["estado"] = "falta"
                     q["contenidos"] += [c for c in contenidos if c not in q["contenidos"]]
                 elif contenidos:
                     final["piezas"].append({"luz": nombre, "tipo": tipo_prog(POR_NOMBRE[nombre]),
-                                            "contenidos": contenidos, "estado": "sacar"})
+                                            "medio": medio, "contenidos": contenidos, "estado": "sacar"})
             nota = ""
             try:
                 programaciones.guardar(ruta_programaciones, final)
@@ -2226,7 +2295,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Servidor local de Luces WiFi")
+    parser = argparse.ArgumentParser(description="Servidor local de Hi-lights")
     parser.add_argument("--demo", action="store_true", help="luces simuladas, sin tocar las reales")
     parser.add_argument("--puerto", type=int, default=8770)
     args = parser.parse_args()

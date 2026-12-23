@@ -3135,10 +3135,15 @@ function conectarRestaurar() {
 // Un mismo horario en varias luces. La ventana manda primero "revisar" (lee todas las luces,
 // no escribe): si algo pisa, borra o falla, se muestra y se confirma; si no, se guarda
 // directo. El servidor escribe de a una luz, con los mismos resguardos que un horario suelto.
+// Todo eso corre en segundo plano: la ventana se cierra al tocar Guardar y la fila muestra en
+// qué anda. Si hace falta decidir algo, la fila y un aviso lo dicen; la ventana no salta sola.
 
 const dialogoProg = document.getElementById("dialogo-prog");
 let programaciones = { habilitada: false, luces: [], programaciones: [], aviso: null };
-const editorProg = { id: null, dias: [], prender: true, luces: new Set(), ocupado: false, confirmar: null };
+const editorProg = { id: null, dias: [], prender: true, luces: new Set(), fades: {} };
+// Lo que está en camino: {pedido, texto} mientras corre, y {pedido, abrir, aviso} si hay que decidir
+let trabajosProg = [];
+let colaProg = Promise.resolve(); // de a una: cada revisión ve lo que escribió la anterior
 const elProg = (id) => document.getElementById("prog-" + id);
 
 async function cargarProgramaciones() {
@@ -3158,28 +3163,51 @@ function aplicarProgramaciones(r) {
 
 const nombresProg = (p, estado) => p.luces.filter((l) => l.estado === estado).map((l) => l.nombre);
 
-function htmlProgramacion(p) {
-  const falta = nombresProg(p, "falta"), sacar = nombresProg(p, "sacar");
+// Una fila: una programación guardada, un trabajo (si es nueva todavía no tiene id) o las dos
+function htmlProgramacion(p, trabajo) {
+  const falta = nombresProg(p, "falta"), sacar = nombresProg(p, "sacar").filter((n) => !falta.includes(n));
   const pendiente = [falta.length ? `Falta en ${falta.join(", ")}` : "",
                      sacar.length ? `Falta sacarla de ${sacar.join(", ")}` : ""].filter(Boolean).join(" · ");
   const que = p.prender ? "Prender" : "Apagar";
-  return `<tr class="fila-plan" data-prog="${esc(p.id)}" tabindex="0" title="Ver y editar la programación"
+  const nombres = [...new Set(p.luces.map((l) => l.nombre))]
+    .map((n) => n + (p.fades[n] ? ` (fade ${p.fades[n]} min)` : ""));
+  const estado = trabajo && trabajo.texto ? htmlTrabajando(trabajo.texto)
+    : trabajo ? `<span class="aviso error-horarios">${esc(trabajo.aviso)} Tocá para verlo.</span>`
+    : pendiente ? `<span class="aviso error-horarios">${esc(pendiente)}. Tocá para resolverlo.</span>` : "";
+  return `<tr class="fila-plan" ${trabajo ? `data-trabajo="${trabajo.n}"` : `data-prog="${esc(p.id)}"`} tabindex="0"
+      title="${trabajo && trabajo.texto ? "Se está guardando" : "Ver y editar la programación"}"
       aria-label="${que} a las ${esc(p.hora)}: ver y editar">
     <td class="hora">${esc(p.hora)}</td><td>${htmlDias(p)}</td>
-    <td><strong>${que}</strong> <span class="tenue">${esc(p.luces.map((l) => l.nombre).join(", "))}</span>
-      ${pendiente ? `<span class="aviso error-horarios">${esc(pendiente)}. Tocá para resolverlo.</span>` : ""}</td></tr>`;
+    <td><strong>${que}</strong> <span class="tenue">${esc(nombres.join(", "))}</span>${estado}</td></tr>`;
 }
+
+function filasProg() {
+  const filas = programaciones.programaciones.map((p) => {
+    const t = trabajosProg.find((x) => x.pedido.id === p.id);
+    // Mientras se guarda se ve lo nuevo; al borrar, lo que había
+    return { hora: p.hora, html: htmlProgramacion(t && !t.pedido.borrar ? comoProg(t.pedido) : p, t) };
+  });
+  for (const t of trabajosProg) {
+    if (!programaciones.programaciones.some((p) => p.id === t.pedido.id)) {
+      filas.push({ hora: (t.pedido.hora || ""), html: htmlProgramacion(comoProg(t.pedido), t) });
+    }
+  }
+  return filas.sort((a, b) => a.hora.localeCompare(b.hora)).map((f) => f.html).join("");
+}
+
+const comoProg = (pedido) => ({ hora: "—", prender: false, dias: null, texto_dias: "", ...pedido, fades: pedido.fades || {},
+                                luces: (pedido.luces || []).map((nombre) => ({ nombre, estado: "ok" })) });
 
 function dibujarProgramaciones() {
   const boton = elProg("nueva");
   boton.disabled = !programaciones.habilitada;
   document.getElementById("pronto-grupos").hidden = programaciones.habilitada;
-  const lista = programaciones.programaciones;
+  const filas = filasProg();
   elProg("lista").innerHTML =
     (programaciones.aviso ? `<p class="aviso error-horarios" role="alert">${esc(programaciones.aviso)}</p>` : "") +
-    (lista.length ? `<div class="tabla-desliza"><table class="tabla-horarios tabla-tuya tabla-planes">
+    (filas ? `<div class="tabla-desliza"><table class="tabla-horarios tabla-tuya tabla-planes">
       <thead><tr><th>Hora</th><th>Días</th><th>Luces</th></tr></thead>
-      <tbody>${lista.map(htmlProgramacion).join("")}</tbody></table></div>` : "");
+      <tbody>${filas}</tbody></table></div>` : "");
 }
 
 function dibujarEditorProg() {
@@ -3191,50 +3219,122 @@ function dibujarEditorProg() {
   }
   elProg("ayuda-prender").hidden = !editorProg.prender;
   for (const c of document.querySelectorAll("#prog-luces input")) c.checked = editorProg.luces.has(c.value);
+  for (const f of document.querySelectorAll("#prog-luces select")) {
+    f.value = String(editorProg.fades[f.dataset.luz] || 0);
+    f.closest(".fila-fade").hidden = !editorProg.luces.has(f.dataset.luz);
+  }
+  dibujarCuandoProg();
 }
 
-function abrirProgramacion(p) {
-  let hora = p && p.hora;
-  if (!hora) hora = `${dosCifras(new Date(Date.now() + 60 * 60 * 1000).getHours())}:00`; // dentro de una hora, en punto
-  Object.assign(editorProg, {
-    id: p ? p.id : null, dias: p ? [...p.dias] : Array(7).fill(true), prender: p ? p.prender : true,
-    luces: new Set(p ? p.luces.filter((l) => l.estado !== "sacar").map((l) => l.nombre) : []),
-    confirmar: null });
+// Los minutos de fade de las luces marcadas
+function fadesProg() {
+  return Object.fromEntries(Object.entries(editorProg.fades).filter(([n, m]) => m && editorProg.luces.has(n)));
+}
+
+// Con fade, en palabras: qué hace cada luz y a qué hora
+function dibujarCuandoProg() {
+  const fades = fadesProg(), nombres = Object.keys(fades);
+  const hora = Number(elProg("hora").value) * 60 + Number(elProg("minuto").value);
+  let texto = "";
+  if (nombres.length && !horaMalaProg()) {
+    const deGolpe = [...editorProg.luces].filter((n) => !fades[n]);
+    const fin = editorProg.prender ? hora : hora + Math.max(...Object.values(fades));
+    texto = nombres.map((n) => editorProg.prender
+      ? `${n} empieza a subir a las ${aHoraMin(hora - fades[n])} y llega a las ${aHoraMin(hora)}.`
+      : `${n} empieza a bajar a las ${aHoraMin(hora)} y se apaga a las ${aHoraMin(hora + fades[n])}.`).join(" ");
+    if (deGolpe.length) {
+      texto += ` ${deGolpe.join(", ")}: de golpe a las ${aHoraMin(fin)}${editorProg.prender ? "" : ", cuando termina el fade"}.`;
+    }
+    texto += " El fade usa el color de un plan que ya tenga la luz.";
+  }
+  elProg("cuando").textContent = texto;
+}
+
+// p: la programación a editar (null: nueva). pedido: lo que se había elegido, para seguir con eso
+function abrirProgramacion(p, pedido = null) {
+  const de = pedido || (p && { ...p, luces: p.luces.filter((l) => l.estado !== "sacar").map((l) => l.nombre) });
+  const hora = de ? de.hora : `${dosCifras(new Date(Date.now() + 60 * 60 * 1000).getHours())}:00`; // dentro de una hora
+  Object.assign(editorProg, { id: p ? p.id : null, dias: de ? [...de.dias] : Array(7).fill(true),
+                              prender: de ? de.prender : true, luces: new Set(de ? de.luces : []),
+                              fades: de ? { ...de.fades } : {} });
   elProg("titulo").textContent = p ? `Programación de las ${p.hora}` : "Nueva programación";
   elProg("hora").value = hora.slice(0, 2);
   elProg("minuto").value = hora.slice(3, 5);
   const posibles = programaciones.luces.map((l) => l.nombre);
-  elProg("luces").innerHTML = posibles.map((n) =>
-    `<label class="casilla"><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>`).join("");
+  const minutos = Array.from({ length: 24 }, (_, k) => (k + 1) * 5);
+  elProg("luces").innerHTML = programaciones.luces.map(({ nombre: n, fade }) =>
+    `<label class="casilla"><input type="checkbox" value="${esc(n)}"> ${esc(n)}</label>` +
+    (fade ? `<label class="fila-fade" hidden><span>Fade</span><select data-luz="${esc(n)}" aria-label="Fade de ${esc(n)}">
+      <option value="0">Sin fade (de golpe)</option>${minutos.map((m) => `<option value="${m}">${textoMinutos(m)}</option>`).join("")}
+    </select></label>` : "")).join("");
   // Un toque en un grupo marca sus luces (las que se pueden programar)
   elProg("grupos").innerHTML = grupos
     .filter((g) => g.luces.some((n) => posibles.includes(n)))
     .map((g) => `<button type="button" class="boton chico" data-grupo="${esc(g.nombre)}">${esc(g.nombre)}</button>`).join("");
   elProg("borrar").hidden = !p;
   elProg("guardar").textContent = p ? "Guardar" : "Crear";
-  volverAEditarProg();
-  dibujarEditorProg();
-  dialogoProg.showModal();
-}
-
-// Los botones de abajo son los de editar o los del panel (confirmar, resultado)
-function volverAEditarProg(textoError = "") {
   elProg("campos").hidden = false;
   elProg("panel").hidden = true;
   elProg("botones").hidden = false;
-  elProg("error").textContent = textoError;
-  ocuparProg("");
+  elProg("error").textContent = "";
+  dibujarEditorProg();
+  if (!dialogoProg.open) dialogoProg.showModal();
 }
 
-function ocuparProg(texto) {
-  editorProg.ocupado = Boolean(texto);
-  elProg("trabajando").innerHTML = texto ? htmlTrabajando(texto) : "";
-  for (const b of dialogoProg.querySelectorAll("button, input")) b.disabled = editorProg.ocupado;
+// ---- en segundo plano
+
+let contadorTrabajos = 0;
+
+function encolarProg(pedido, hacer) {
+  // Uno nuevo de la misma programación reemplaza al que esperaba una decisión
+  if (pedido.id) trabajosProg = trabajosProg.filter((t) => t.pedido.id !== pedido.id);
+  const trabajo = { n: ++contadorTrabajos, pedido, texto: "En espera…" };
+  trabajosProg.push(trabajo);
+  dibujarProgramaciones();
+  dialogoProg.close();
+  colaProg = colaProg.then(() => hacer(trabajo)).catch((e) => {
+    decidirProg(trabajo, "No se pudo.", () => panelErrorProg(trabajo, e.message || "Error"));
+  });
+}
+
+function pasoProg(trabajo, texto) {
+  trabajo.texto = texto;
+  dibujarProgramaciones();
+}
+
+function terminarProg(trabajo, aviso = "") {
+  trabajosProg = trabajosProg.filter((t) => t !== trabajo);
+  dibujarProgramaciones();
+  if (aviso) avisarProg(aviso);
+}
+
+// Hay que decidir (o ver) algo: queda en la fila hasta que se toque
+function decidirProg(trabajo, aviso, abrir) {
+  Object.assign(trabajo, { texto: "", aviso, abrir });
+  dibujarProgramaciones();
+  avisarProg(`Programación${trabajo.pedido.hora ? ` de las ${trabajo.pedido.hora}` : ""}: ${aviso}`, trabajo);
+}
+
+function abrirTrabajoProg(trabajo) {
+  if (!trabajo || !trabajo.abrir || !trabajosProg.includes(trabajo)) return;
+  elProg("aviso").hidden = true;
+  elProg("titulo").textContent = trabajo.pedido.hora ? `Programación de las ${trabajo.pedido.hora}` : "Programación";
+  trabajo.abrir();
+  if (!dialogoProg.open) dialogoProg.showModal();
+}
+
+let relojAvisoProg = null;
+function avisarProg(texto, trabajo = null) {
+  const el = elProg("aviso");
+  clearTimeout(relojAvisoProg);
+  el.innerHTML = `<span>${esc(texto)}</span>` + (trabajo ? '<button type="button" class="boton chico">Ver</button>' : "");
+  if (trabajo) el.querySelector("button").addEventListener("click", () => abrirTrabajoProg(trabajo));
+  el.hidden = false;
+  relojAvisoProg = setTimeout(() => { el.hidden = true; }, trabajo ? 15000 : 6000);
 }
 
 // botones: [[texto, función, "principal" | "peligro" | ""]]
 function panelProg(html, botones) {
-  ocuparProg("");
   elProg("campos").hidden = true;
   elProg("botones").hidden = true;
   elProg("error").textContent = "";
@@ -3250,21 +3350,45 @@ function panelProg(html, botones) {
     b.addEventListener("click", alTocar);
     zona.append(b);
   }
-  zona.lastElementChild.focus();
+}
+
+function cerrarTrabajoProg(trabajo) {
+  terminarProg(trabajo);
+  dialogoProg.close();
+}
+
+// Vuelve a la ventana con lo que se había elegido
+function volverAEditarProg(trabajo) {
+  terminarProg(trabajo);
+  const p = programaciones.programaciones.find((x) => x.id === trabajo.pedido.id) || null;
+  abrirProgramacion(p, trabajo.pedido.borrar ? null : trabajo.pedido);
+}
+
+function panelErrorProg(trabajo, texto) {
+  panelProg(`<div class="bloqueo" role="alert"><p>${esc(texto)}</p></div>`, [
+    ["Descartar", () => cerrarTrabajoProg(trabajo), ""], ["Volver", () => volverAEditarProg(trabajo), "principal"]]);
 }
 
 function pedidoProg() {
-  return { id: editorProg.id, hora: `${dosCifras(elProg("hora").value)}:${dosCifras(elProg("minuto").value)}`,
-           dias: [...editorProg.dias], prender: editorProg.prender, luces: [...editorProg.luces] };
+  return { id: editorProg.id, hora: `${dosCifras(Number(elProg("hora").value))}:${dosCifras(Number(elProg("minuto").value))}`,
+           dias: [...editorProg.dias], prender: editorProg.prender, luces: [...editorProg.luces], fades: fadesProg() };
+}
+
+function horaMalaProg() {
+  const h = elProg("hora").value, m = elProg("minuto").value;
+  return h === "" || m === "" || !(Number.isInteger(Number(h)) && Number.isInteger(Number(m)) &&
+                                   Number(h) >= 0 && Number(h) <= 23 && Number(m) >= 0 && Number(m) <= 59);
 }
 
 function problemaProg() {
-  const h = elProg("hora").value, m = elProg("minuto").value;
-  if (h === "" || m === "" || !(Number(h) >= 0 && Number(h) <= 23 && Number(m) >= 0 && Number(m) <= 59)) {
-    return "La hora no es válida (de 00:00 a 23:59).";
-  }
+  if (horaMalaProg()) return "La hora no es válida (de 00:00 a 23:59).";
   if (!editorProg.dias.some(Boolean)) return "Elegí al menos un día.";
-  return editorProg.luces.size ? "" : "Elegí al menos una luz.";
+  if (!editorProg.luces.size) return "Elegí al menos una luz.";
+  const mayor = Math.max(0, ...Object.values(fadesProg()));
+  const hora = Number(elProg("hora").value) * 60 + Number(elProg("minuto").value);
+  if (mayor && editorProg.prender && hora < mayor) return "Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.";
+  if (mayor && !editorProg.prender && hora + mayor >= 24 * 60) return "Con ese fade terminaría al día siguiente: elegí menos minutos u otra hora.";
+  return "";
 }
 
 // Lo que hay que saber antes de escribir en una luz (vacío: nada fuera de lo pedido)
@@ -3280,48 +3404,53 @@ function avisosProg(l) {
   return avisos;
 }
 
-async function revisarProg(pedido) {
-  ocuparProg("Revisando las luces…");
+async function revisarProg(trabajo) {
+  const pedido = trabajo.pedido;
+  pasoProg(trabajo, "Revisando las luces…");
   let r;
   try {
     r = await api("/api/programaciones/revisar", pedido);
   } catch (e) {
-    volverAEditarProg(e.message);
+    decidirProg(trabajo, "No se pudo guardar.", () => panelErrorProg(trabajo, e.message));
     return;
   }
   const porElegir = r.luces.filter((l) => !l.error && l.elegir && !l.pisa);
   if (porElegir.length) {
-    elegirLugaresProg(pedido, porElegir);
+    decidirProg(trabajo, "Hay que elegir qué horario reemplazar.", () => elegirLugaresProg(trabajo, porElegir));
     return;
   }
   const vistos = {};
-  for (const l of r.luces) if (!l.error) vistos[l.luz] = { huella: l.huella, huella_plan: l.huella_plan };
-  const seguir = () => guardarProg({ ...pedido, vistos });
-  const posibles = r.luces.filter((l) => !l.error);
+  for (const l of r.luces) if (!l.error) vistos[l.clave] = { huella: l.huella, huella_plan: l.huella_plan };
   const filas = r.luces.filter((l) => avisosProg(l).length);
-  if (!filas.length && !pedido.borrar) return seguir();
-  const titulo = pedido.borrar ? `¿Borrar esta programación?` : "Antes de guardar";
-  const intro = pedido.borrar
-    ? `<p>Se borra su horario de: ${esc(r.luces.map((l) => l.luz).join(", ")) || "ninguna luz"}. Los demás horarios no se tocan.</p>` : "";
-  panelProg(`<h4>${titulo}</h4>${intro}` + filas.map((l) =>
-    `<div class="${l.error ? "bloqueo" : "aviso-prog"}"><strong>${esc(l.luz)}</strong>` +
-    avisosProg(l).map((a) => `<p>${esc(a)}</p>`).join("") + "</div>").join(""), [
-    ["Volver", () => volverAEditarProg(), ""],
-    ...(posibles.length || !r.luces.length ? [[
-      pedido.borrar ? "Sí, borrar" : posibles.length < r.luces.length ? "Guardar en las demás" : "Confirmar",
-      seguir, pedido.borrar ? "peligro" : "principal"]] : []),
-  ]);
+  // Borrar ya se confirmó en la ventana: solo se frena si alguna luz no se puede
+  if (!filas.length) return guardarProg(trabajo, vistos);
+  const posibles = r.luces.some((l) => !l.error);
+  decidirProg(trabajo, "Hay algo para confirmar.", () => panelProg(
+    `<h4>${pedido.borrar ? "Antes de borrar" : "Antes de guardar"}</h4>` + filas.map((l) =>
+      `<div class="${l.error ? "bloqueo" : "aviso-prog"}"><strong>${esc(l.luz)}</strong>` +
+      avisosProg(l).map((a) => `<p>${esc(a)}</p>`).join("") + "</div>").join(""), [
+      ["Descartar", () => cerrarTrabajoProg(trabajo), ""],
+      ["Volver", () => volverAEditarProg(trabajo), ""],
+      ...(posibles ? [[
+        r.luces.some((l) => l.error) ? (pedido.borrar ? "Borrar en las demás" : "Guardar en las demás") : "Confirmar",
+        () => {
+          terminarProg(trabajo);
+          encolarProg(pedido, (t) => guardarProg(t, vistos));
+        }, "principal"]] : []),
+    ]));
 }
 
 // Magic Home con los 6 lugares ocupados: se elige cuál reemplazar en cada una
-function elegirLugaresProg(pedido, porElegir) {
+function elegirLugaresProg(trabajo, porElegir) {
   panelProg(porElegir.map((l, k) => `<fieldset class="campo"><legend>${esc(l.luz)}: no hay lugar libre, elegí cuál reemplazar</legend>
     <div class="lista-reemplazo">${l.elegir.map((h) =>
       `<label class="opcion-reemplazo"><input type="radio" name="prog-lugar-${k}" value="${h.lugar}">
-        <span>${htmlResumen(h)}</span></label>`).join("")}</div></fieldset>`).join(""), [
-    ["Volver", () => volverAEditarProg(), ""],
+        <span>${htmlResumen(h)}</span></label>`).join("")}</div></fieldset>`).join("") +
+    '<p class="ayuda-dialogo">El que elijas se pierde.</p>', [
+    ["Descartar", () => cerrarTrabajoProg(trabajo), ""],
+    ["Volver", () => volverAEditarProg(trabajo), ""],
     ["Seguir", () => {
-      const lugares = { ...pedido.lugares };
+      const lugares = { ...trabajo.pedido.lugares };
       for (const [k, l] of porElegir.entries()) {
         const elegido = dialogoProg.querySelector(`input[name="prog-lugar-${k}"]:checked`);
         if (!elegido) {
@@ -3330,7 +3459,8 @@ function elegirLugaresProg(pedido, porElegir) {
         }
         lugares[l.luz] = Number(elegido.value);
       }
-      revisarProg({ ...pedido, lugares });
+      terminarProg(trabajo);
+      encolarProg({ ...trabajo.pedido, lugares }, revisarProg);
     }, "principal"],
   ]);
 }
@@ -3341,65 +3471,88 @@ function releerBloquesProg(nombres) {
 }
 
 function htmlResultadosProg(r) {
-  return r.resultados.map((x) => `<div class="${x.ok ? "aviso-prog" : "bloqueo"}"><strong>${esc(x.luz)}</strong>
+  // Al cambiar el fade una luz viene dos veces (lo nuevo y lo que se saca): si salió bien, una sola
+  const unicos = r.resultados.filter((x, k, todos) => !x.ok || x.nota || !todos.some((y, j) =>
+    y.luz === x.luz && j !== k && (!y.ok || y.nota || j < k)));
+  return unicos.map((x) => `<div class="${x.ok ? "aviso-prog" : "bloqueo"}"><strong>${esc(x.luz)}</strong>
     <p>${x.ok ? "Listo" + (x.nota ? `. ${esc(x.nota)}` : ".") : esc(x.texto)}</p></div>`).join("") +
     (r.nota ? `<p class="aviso error-horarios">${esc(r.nota)}</p>` : "");
 }
 
-async function guardarProg(pedido) {
-  ocuparProg(pedido.borrar ? "Borrando, de a una luz…" : "Guardando, de a una luz…");
+async function guardarProg(trabajo, vistos) {
+  const pedido = trabajo.pedido;
+  pasoProg(trabajo, pedido.borrar ? "Borrando…" : "Guardando…");
   let r;
   try {
-    r = await api("/api/programaciones/guardar", pedido);
+    r = await api("/api/programaciones/guardar", { ...pedido, vistos });
   } catch (e) {
-    volverAEditarProg(e.message);
-    cargarProgramaciones();
+    await cargarProgramaciones();
+    decidirProg(trabajo, "No se pudo guardar.", () => panelErrorProg(trabajo, e.message));
     return;
   }
-  editorProg.id = r.id;
+  trabajo.pedido = { ...pedido, id: r.id };
   aplicarProgramaciones(r);
   releerBloquesProg(r.resultados.map((x) => x.luz));
   if (r.resultados.every((x) => x.ok) && !r.nota) {
-    dialogoProg.close();
+    terminarProg(trabajo, pedido.borrar ? "Programación borrada." : `Programación de las ${pedido.hora} guardada.`);
     return;
   }
-  const { vistos, ...igual } = pedido;
   const fallo = r.resultados.some((x) => !x.ok);
-  panelProg(`<h4>${fallo ? "Quedó a medias" : "Listo, con un aviso"}</h4>` + htmlResultadosProg(r), [
-    ["Cerrar", () => dialogoProg.close(), ""],
-    ...(r.deshacer ? [["Deshacer todo", () => deshacerProg(r.deshacer), ""]] : []),
-    ...(fallo ? [["Reintentar", () => revisarProg({ ...igual, id: r.id }), "principal"]] : []),
-  ]);
+  decidirProg(trabajo, fallo ? "Quedó a medias." : "Se guardó, con un aviso.", () => panelProg(
+    `<h4>${fallo ? "Quedó a medias" : "Listo, con un aviso"}</h4>` + htmlResultadosProg(r), [
+      ["Dejarlo así", () => cerrarTrabajoProg(trabajo), ""],
+      ...(r.deshacer ? [["Deshacer todo", () => {
+        terminarProg(trabajo);
+        encolarProg(trabajo.pedido, (t) => deshacerProg(t, r.deshacer));
+      }, ""]] : []),
+      ...(fallo ? [["Reintentar", () => {
+        terminarProg(trabajo);
+        encolarProg(trabajo.pedido, revisarProg);
+      }, "principal"]] : []),
+    ]));
 }
 
-async function deshacerProg(clave) {
-  ocuparProg("Deshaciendo…");
+async function deshacerProg(trabajo, clave) {
+  pasoProg(trabajo, "Deshaciendo…");
   let r;
   try {
     r = await api("/api/programaciones/deshacer", { deshacer: clave });
   } catch (e) {
-    panelProg(`<div class="bloqueo" role="alert"><p>${esc(e.message)}</p></div>`, [["Cerrar", () => dialogoProg.close(), ""]]);
+    decidirProg(trabajo, "No se pudo deshacer.", () => panelErrorProg(trabajo, e.message));
     return;
   }
   aplicarProgramaciones(r);
   releerBloquesProg(r.resultados.map((x) => x.luz));
-  const bien = r.resultados.every((x) => x.ok);
-  panelProg(`<h4>${bien ? "Quedó como estaba antes" : "No se pudo deshacer todo"}</h4>` + (bien && !r.nota ? "" : htmlResultadosProg(r)),
-            [["Cerrar", () => dialogoProg.close(), "principal"]]);
+  if (r.resultados.every((x) => x.ok) && !r.nota) {
+    terminarProg(trabajo, "Todo quedó como estaba antes.");
+    return;
+  }
+  decidirProg(trabajo, "No se pudo deshacer todo.", () => panelProg(
+    "<h4>No se pudo deshacer todo</h4>" + htmlResultadosProg(r),
+    [["Cerrar", () => cerrarTrabajoProg(trabajo), "principal"]]));
 }
 
 elProg("nueva").addEventListener("click", () => abrirProgramacion(null));
 elProg("cerrar").addEventListener("click", () => dialogoProg.close());
-elProg("borrar").addEventListener("click", () => revisarProg({ id: editorProg.id, borrar: true }));
-dialogoProg.addEventListener("cancel", (e) => {
-  if (editorProg.ocupado) e.preventDefault(); // Escape no cierra mientras se escribe
+elProg("borrar").addEventListener("click", () => {
+  const p = programaciones.programaciones.find((x) => x.id === editorProg.id);
+  if (!p) return;
+  const nombres = [...new Set(p.luces.map((l) => l.nombre))].join(", ");
+  panelProg(`<h4>¿Borrar esta programación?</h4><p>Se borra su horario de: ${esc(nombres)}. Los demás horarios no se tocan.</p>`, [
+    ["Volver", () => abrirProgramacion(p), ""],
+    ["Sí, borrar", () => encolarProg({ id: p.id, borrar: true, hora: p.hora }, revisarProg), "peligro"],
+  ]);
+});
+// Cerrar la app a mitad de una escritura la deja a medias: el navegador pregunta antes
+addEventListener("beforeunload", (e) => {
+  if (trabajosProg.some((t) => t.texto)) e.preventDefault();
 });
 document.getElementById("form-prog").addEventListener("submit", (e) => {
   e.preventDefault();
-  if (editorProg.ocupado || elProg("botones").hidden) return;
+  if (elProg("botones").hidden) return;
   const problema = problemaProg();
   elProg("error").textContent = problema;
-  if (!problema) revisarProg(pedidoProg());
+  if (!problema) encolarProg(pedidoProg(), revisarProg);
 });
 elProg("campos").addEventListener("click", (e) => {
   const b = e.target.closest("[data-dia], [data-valor], [data-grupo]");
@@ -3415,16 +3568,23 @@ elProg("campos").addEventListener("click", (e) => {
   dibujarEditorProg();
 });
 elProg("luces").addEventListener("change", (e) => {
-  editorProg.luces[e.target.checked ? "add" : "delete"](e.target.value);
+  if (e.target.matches("select")) editorProg.fades[e.target.dataset.luz] = Number(e.target.value);
+  else editorProg.luces[e.target.checked ? "add" : "delete"](e.target.value);
   elProg("error").textContent = "";
+  dibujarEditorProg();
 });
-elProg("lista").addEventListener("click", (e) => abrirFilaProg(e.target.closest("tr[data-prog]")));
+for (const id of ["hora", "minuto"]) elProg(id).addEventListener("input", dibujarCuandoProg);
+elProg("lista").addEventListener("click", (e) => abrirFilaProg(e.target.closest("tr[data-prog], tr[data-trabajo]")));
 elProg("lista").addEventListener("keydown", (e) => {
-  if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr[data-prog]")) return;
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr[data-prog], tr[data-trabajo]")) return;
   e.preventDefault();
   abrirFilaProg(e.target);
 });
 function abrirFilaProg(fila) {
+  if (fila && fila.dataset.trabajo) {
+    abrirTrabajoProg(trabajosProg.find((t) => t.n === Number(fila.dataset.trabajo)));
+    return;
+  }
   const p = fila && programaciones.programaciones.find((x) => x.id === fila.dataset.prog);
   if (p) abrirProgramacion(p);
 }
@@ -3440,13 +3600,16 @@ function seguirProgramaciones() {
   programacionesVistasHasta = ahora;
   const nombres = new Set();
   for (const p of programaciones.programaciones) {
+    // Con fade también cambian al empezar a subir o al terminar de bajar
+    const corridas = new Set([0, ...Object.values(p.fades).map((m) => (p.prender ? -m : m))]);
     for (const atras of [0, 1]) { // hoy y ayer (una de las 23:59 se relee pasada la medianoche)
       const cuando = new Date(ahora);
       cuando.setDate(cuando.getDate() - atras);
       cuando.setHours(Number(p.hora.slice(0, 2)), Number(p.hora.slice(3, 5)), 0, 0);
       if (!p.dias[(cuando.getDay() + 6) % 7]) continue; // dias empieza el lunes
-      if (RELEER_A_LOS.some((s) => cuando.getTime() + s * 1000 > desde && cuando.getTime() + s * 1000 <= ahora)) {
-        p.luces.forEach((l) => nombres.add(l.nombre));
+      for (const corrida of corridas) {
+        const t = cuando.getTime() + corrida * 60000;
+        if (RELEER_A_LOS.some((s) => t + s * 1000 > desde && t + s * 1000 <= ahora)) p.luces.forEach((l) => nombres.add(l.nombre));
       }
     }
   }

@@ -1,4 +1,4 @@
-"""Abre Luces WiFi en una ventana propia (Edge en modo app, sin barra de direcciones).
+"""Abre Hi-lights en una ventana propia (Edge en modo app, sin barra de direcciones).
 
 Uso:  python app.py          (luces reales)
       python app.py --demo   (luces simuladas, para probar el diseño)
@@ -24,7 +24,7 @@ ESPERA_SIN_LATIDO = 180
 # Opacidad de la ventana (1 = opaca). Es pareja para toda la ventana, texto incluido:
 # Edge no deja ver solo el fondo a través.
 OPACIDAD = 0.95
-TITULO_VENTANA = "Luces WiFi"  # el <title> de web/index.html
+TITULO_VENTANA = "Hi-lights"  # el <title> de web/index.html
 
 # Datos de la app fuera del repo: perfil de Edge y log de errores
 CARPETA_DATOS = os.path.join(os.environ.get("LOCALAPPDATA", tempfile.gettempdir()), "LucesWifi")
@@ -90,7 +90,7 @@ def soy_la_unica():
 
 
 def traer_ventana_existente():
-    """Restaura y trae al frente la ventana "Luces WiFi". Devuelve si encontró alguna."""
+    """Restaura y trae al frente la ventana "Hi-lights". Devuelve si encontró alguna."""
     u = _win()
     encontradas = ventanas_luces()
     for h in encontradas:
@@ -188,7 +188,7 @@ def main():
     demo = "--demo" in sys.argv
     if not soy_la_unica():
         if not traer_ventana_existente():
-            avisar("Luces WiFi ya está abierta.")
+            avisar("Hi-lights ya está abierta.")
         return
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # sin un renglón por cada pedido
 
@@ -217,7 +217,7 @@ def main():
         print("No encontré Edge: abro el navegador común.", flush=True)
         webbrowser.open(url)
 
-    print(f"Luces WiFi en {url.split('?')[0]} (cerrá la ventana o apretá Ctrl+C para salir)", flush=True)
+    print(f"Hi-lights en {url.split('?')[0]} (cerrá la ventana o apretá Ctrl+C para salir)", flush=True)
     try:
         while True:
             time.sleep(0.5)
@@ -238,5 +238,5 @@ if __name__ == "__main__":
         main()
     except Exception:
         registrar_error(traceback.format_exc())
-        avisar(f"No se pudo abrir Luces WiFi. El motivo quedó en {ARCHIVO_LOG}")
+        avisar(f"No se pudo abrir Hi-lights. El motivo quedó en {ARCHIVO_LOG}")
         sys.exit(1)

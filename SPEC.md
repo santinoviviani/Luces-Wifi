@@ -1,4 +1,4 @@
-# Luces WiFi: spec
+# Hi-lights: spec
 
 ## Qué es
 Una sola app para controlar todos mis controladores de luces wifi, sin anuncios y sin nube si se puede.
@@ -120,7 +120,12 @@ Arreglo (pausa de más en la Cama): la verificación después de escribir relee 
 6. Tuya: crear, editar y activar. (Hecho en 5c y 5d.)
 
 ### Programación grupal (diseño aprobado; en preparación)
-- **Primera versión, sin fade: hecha y habilitada; probada por Tino con el Velador y el Techo reales; falta la Cama.** Las tres luces usan horarios simples a la misma hora (el Velador, uno de la nube); el fade del Velador se suma cuando se pruebe el cuarto despertar. Prender es «como estaba» (sin color). Pide al menos un día.
+- **Con fade: hecho; probado sin red y con --demo, falta el Velador real.** Al marcar una luz que lo acepta (hoy, el Velador) aparece «Fade»: sin fade (como empieza) o de 5 a 120 minutos, de 5 en 5. Debajo, la ventana dice a qué hora empieza y termina cada luz.
+  - Con fade la app agrega un plan (despertar al prender, sueño al apagar) sin tocar los que ya había, y al borrar la programación o sacarle el fade lo quita. El color se copia de otro plan del mismo tipo (el tono no se elige desde la app); si no hay ninguno, avisa. Máximo, 4 planes por tipo. Que la lámpara acepte un cuarto despertar o un segundo sueño no está probado: si no lo acepta, la app lo nota al releer y avisa.
+  - El plan se reconoce por días, transición, hora y duración: cambiarle el color no lo desconecta de la programación. El fade tiene que empezar y terminar dentro del mismo día.
+  - Si cambia entre fade y sin fade, primero se escribe lo nuevo y después se saca lo anterior; si lo nuevo falla, lo anterior queda.
+- **Se guarda en segundo plano: hecho.** La ventana se cierra al tocar Guardar y la fila dice «Revisando…», «Guardando…». Si hay algo para confirmar o elegir, o si falló, lo dicen la fila y un aviso abajo, y se abre al tocarlo. Varias programaciones se guardan de a una. Lo que va por la nube tiene su propio candado, así que la luz se puede manejar mientras tanto; en la Cama, una orden puede esperar unos segundos mientras se escriben sus horarios. Cerrar la app a mitad de un guardado pregunta antes.
+- **Primera versión, sin fade: hecha y habilitada; probada por Tino con el Velador y el Techo reales; falta la Cama.** Prender es «como estaba» (sin color). Pide al menos un día.
   - Guardar primero revisa: lee todas las luces a la vez y no escribe. Si algo reemplaza un horario, borra uno vencido, falla o el reloj está corrido más de 1 minuto, lo muestra y pide confirmar; si no, guarda directo. Con los 6 lugares de una Magic Home ocupados se elige cuál reemplazar (nunca uno de otra programación); el reemplazado se pierde (queda en el respaldo).
   - Escribe de a una luz, con los mismos resguardos que un horario suelto. Si una falla, las demás siguen: «Reintentar» escribe solo lo que falta y «Deshacer todo» vuelve cada luz a como estaba (solo si sigue como la dejó la app, y mientras la app esté abierta). La fila dice «Falta en…» o «Falta sacarla de…».
   - A la hora de cada programación, con la app abierta, se releen sus luces (a los 3, 20 y 65 segundos, solo lectura) para que la pantalla principal muestre cómo quedaron.
@@ -135,6 +140,6 @@ Arreglo (pausa de más en la Cama): la verificación después de escribir relee 
 - La app recuerda cada programación en %APPDATA%\LucesWifi\programaciones.json (sin claves, IDs ni IPs): cada pieza se reconoce por su contenido, y la fila avisa si alguna cambió desde afuera («volver a escribirlo» o «sacarlo de la programación»).
 - Relojes: Velador y Techo se ponen en hora solos; la Cama tiene su reloj, y si está desfasada más de 1 minuto se avisa con «Poner en hora».
 - Amanecer y atardecer de la Magic Home: el código queda guardado pero sin conectar a la app ni a la pantalla (horarios.validar_nuevo con con_fade y armar_timer; leer_amanecer_magic.py; escribir_fade_magic.py), porque este controlador no los ejecuta.
-- Orden de trabajo, con OK en cada paso: (1) Cama: hecho (lectura, simulación y prueba real: sin fade); (2) Velador: script para agregar un despertar como cuarto plan (nunca probado), con captura antes y restauración (y ver si cabe un segundo sueño); (3) la celda y programaciones.json con --demo: hecho, sin fade; (4) escribir en las tres luces, con reintentar y deshacer; (5) el aviso de «cambió desde afuera».
+- Orden de trabajo, con OK en cada paso: (1) Cama: hecho (lectura, simulación y prueba real: sin fade); (2) Velador: script para agregar un despertar como cuarto plan (nunca probado), con captura antes y restauración (y ver si cabe un segundo sueño); (3) la celda y programaciones.json con --demo: hecho, con fade; (4) escribir en las tres luces, con reintentar y deshacer: hecho (falta probar la Cama y el fade del Velador); (5) el aviso de «cambió desde afuera».
 
 Orden: edición de la Magic Home, lectura y edición de las Tuya, y recién después la programación grupal.

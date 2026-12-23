@@ -516,7 +516,7 @@ def dibujar_moods():
 
 
 ventana = tk.Tk()
-ventana.title("Luces WiFi")
+ventana.title("Hi-lights")
 
 marco = tk.Frame(ventana)
 marco.pack(padx=12, pady=12)

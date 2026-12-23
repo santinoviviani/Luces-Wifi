@@ -4,17 +4,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Luces WiFi</title>
+  <title>Hi-lights</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/estilos.css">
 </head>
 <body>
   <header class="barra">
     <h1>
-      <svg class="marca" viewBox="0 0 24 24" aria-hidden="true">
-        <circle class="nucleo" cx="12" cy="14" r="4.6"/>
-        <path class="rayos" d="M12 3.2v2.4M4.6 6.6l1.7 1.7M19.4 6.6l-1.7 1.7M2.8 14h2.4M18.8 14h2.4"/>
-      </svg>
-      <span class="titulo-barra">Luces WiFi</span>
+      <img class="marca" src="/logo.svg" alt="">
+      <span class="titulo-barra">Hi-lights</span>
     </h1>
     <div class="barra-derecha">
       <button id="boton-deshacer" class="boton-barra" disabled title="Nada para deshacer" aria-label="Deshacer">
@@ -261,6 +259,9 @@
     </form>
   </dialog>
 
+  <!-- Cómo terminó lo que se guardó en segundo plano -->
+  <div id="prog-aviso" class="aviso-abajo" role="status" hidden></div>
+
   <!-- Un mismo horario en varias luces: crear, editar y borrar -->
   <dialog id="dialogo-prog" class="dialogo dialogo-ancho">
     <form method="dialog" id="form-prog" novalidate>
@@ -290,6 +291,7 @@
           <legend>Luces</legend>
           <div id="prog-grupos" class="botones-fila"></div>
           <div id="prog-luces" class="casillas"></div>
+          <p id="prog-cuando" class="ayuda-dialogo" aria-live="polite"></p>
         </fieldset>
       </div>
       <div id="prog-panel" hidden>
@@ -297,7 +299,6 @@
         <div class="botones" id="prog-panel-botones"></div>
       </div>
       <p id="prog-error" class="error" role="alert"></p>
-      <div id="prog-trabajando" aria-live="polite"></div>
       <div class="botones" id="prog-botones">
         <button type="button" id="prog-borrar" class="boton peligro">Borrar</button>
         <span class="espacio"></span>

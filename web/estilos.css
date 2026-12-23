@@ -143,10 +143,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
    ("Luces") se va hacia arriba (app.js pone .compacta en <body>). La marca queda siempre. */
 .barra h1 .titulo-barra { opacity: 0; transform: translateY(6px); transition: opacity var(--medio) var(--suave), transform var(--medio) var(--suave); }
 body.compacta .barra h1 .titulo-barra { opacity: 1; transform: none; }
-/* marca: un punto de luz con el acento de la paleta y tres rayos */
-.marca { width: 26px; height: 26px; flex: none; stroke-width: 1.9; color: var(--acento); }
-.marca .nucleo { fill: var(--acento); stroke: none; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--acento) 80%, transparent)); }
-.marca .rayos { opacity: 0.75; }
+/* marca: la lamparita que guiña (web/logo.svg; luces.ico es el mismo dibujo) */
+.marca { width: 32px; height: 32px; flex: none; }
 .barra-derecha { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .etiqueta {
   margin: 0;
@@ -860,9 +858,16 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 #prog-lista .error-horarios { display: block; margin-top: 4px; }
 #prog-luces { margin-top: 12px; }
 #prog-panel-cuerpo > * + * { margin-top: 10px; }
-#prog-trabajando:not(:empty) { margin-bottom: 14px; }
+#prog-cuando:not(:empty) { margin-top: 12px; }
+#prog-lista .trabajando { display: flex; margin-top: 4px; }
+.fila-fade { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 14px 10px 44px; }
+.fila-fade select { padding: 8px 10px; border: 0; border-radius: 10px; background: var(--relleno); color: var(--texto); font: inherit; }
+.fila-fade option { background: #1c1c1e; color: #fff; }
+.aviso-abajo { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex;
+  align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 14px;
+  background: #2c2c2e; color: #fff; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
 .aviso-prog { padding: 10px 14px; border-radius: 10px; background: var(--relleno); }
-#dialogo-prog [hidden] { display: none; }
+#dialogo-prog [hidden], .aviso-abajo[hidden] { display: none; }
 .aviso-prog p { margin: 4px 0 0; }
 .etiqueta-pronto { margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
   background: color-mix(in srgb, currentColor 14%, transparent); }
