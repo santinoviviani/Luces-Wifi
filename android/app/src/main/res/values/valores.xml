@@ -16,6 +16,18 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:colorAccent">#A98BFF</item>
     </style>
+    <!-- Arriba, abajo, izquierda o derecha: cuatro botones pegados, con el elegido pintado -->
+    <style name="Lado">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/lado</item>
+        <item name="android:button">@null</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">13sp</item>
+    </style>
     <style name="Cuadro" parent="@android:style/Theme.Material.Dialog.NoActionBar">
         <item name="android:windowBackground">@drawable/fondo_cuadro</item>
         <item name="android:colorAccent">#A98BFF</item>

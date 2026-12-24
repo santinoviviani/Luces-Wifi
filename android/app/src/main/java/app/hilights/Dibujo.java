@@ -12,7 +12,8 @@ import android.graphics.SweepGradient;
 final class Dibujo {
     private Dibujo() {}
 
-    static Bitmap circulo(Context c, int[] colores, int dp) {
+    /** @param aro con un borde blanco: el mood puesto, para que no se confunda con el humo */
+    static Bitmap circulo(Context c, int[] colores, int dp, boolean aro) {
         int t = Math.round(dp * c.getResources().getDisplayMetrics().density);
         float r = t / 2f;
         Bitmap b = Bitmap.createBitmap(t, t, Bitmap.Config.ARGB_8888);
@@ -27,7 +28,15 @@ final class Dibujo {
             lienzo.rotate(120, r, r);  // conic-gradient(from 210deg) de la app: acá el cero está a la derecha
             p.setShader(new SweepGradient(r, r, ronda, null));
         }
-        lienzo.drawCircle(r, r, r - 1, p);
+        float borde = aro ? r * .16f : 1;
+        lienzo.drawCircle(r, r, r - borde, p);
+        if (aro) {
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * .075f);
+            p.setColor(0xFFFFFFFF);
+            lienzo.drawCircle(r, r, r - r * .045f, p);
+        }
         return b;
     }
 

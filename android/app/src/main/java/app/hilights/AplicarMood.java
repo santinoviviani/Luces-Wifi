@@ -30,6 +30,7 @@ public class AplicarMood extends JobService {
         }
         if (r != JobScheduler.RESULT_SUCCESS) {
             Datos.estado(c, Datos.FALLO, mood, "Android no dejó aplicarlo. Probá de nuevo.");
+            WidgetMoods.humo(c, new int[0], "");
             WidgetMoods.dibujarTodos(c);
         }
     }
@@ -47,6 +48,7 @@ public class AplicarMood extends JobService {
             }
             if (vigente(mood)) {
                 Datos.estado(this, falla.isEmpty() ? Datos.LISTO : Datos.FALLO, mood, falla);
+                if (!falla.isEmpty()) WidgetMoods.humo(this, new int[0], "");
                 WidgetMoods.dibujarTodos(this);
                 try {
                     Thread.sleep(falla.isEmpty() ? 2000 : 5000);  // que se llegue a leer

@@ -28,6 +28,9 @@ abstract class Elegir extends Activity {
 
     abstract void guardar(List<String> nombres);
 
+    /** Lo propio de cada pantalla, además de la lista. */
+    void preparar() {}
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -41,6 +44,7 @@ abstract class Elegir extends Activity {
         aviso = findViewById(R.id.aviso);
         findViewById(R.id.cancelar).setOnClickListener(v -> finish());
         findViewById(R.id.guardar).setOnClickListener(v -> controlar());
+        preparar();
         aviso.setText("Cargando los moods…");
         new Thread(() -> {
             try {

@@ -92,6 +92,12 @@ body::before {
   pointer-events: none;
 }
 
+/* ---------- ambiente: el humo con los colores de las luces ----------
+   Lo dibuja app.js en un lienzo chiquito, estirado a toda la pantalla: así sale difuso y barato. */
+#ambiente { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+/* con color atrás, los grises de los textos van más claros */
+body.con-ambiente { --tenue: #b9b9bf; --secundario: #cacacf; --acento-claro: color-mix(in srgb, var(--acento) 45%, #fff); }
+
 button { font: inherit; color: inherit; }
 
 /* ---------- materiales (como los de iOS) ----------
@@ -144,7 +150,27 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .barra h1 .titulo-barra { opacity: 0; transform: translateY(6px); transition: opacity var(--medio) var(--suave), transform var(--medio) var(--suave); }
 body.compacta .barra h1 .titulo-barra { opacity: 1; transform: none; }
 /* marca: la lamparita que guiña (web/logo.svg; luces.ico es el mismo dibujo) */
-.marca { width: 32px; height: 32px; flex: none; }
+.marca { width: 32px; height: 32px; flex: none; stroke: none; }
+/* Al pasarle el mouse (o tocarla): abre el ojo y lo vuelve a guiñar */
+.marca .ojo { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.marca { overflow: visible; }
+.marca.guinando .ojo { animation: marca-ojo 450ms linear; }
+.marca.guinando .guino { animation: marca-guino 450ms linear; }
+/* con el guiño, el foco sube el brillo un momento */
+.marca.guinando .foco { animation: marca-brillo 1100ms ease-out; }
+@keyframes marca-brillo {
+  0%, 28% { fill: #a98bff; filter: drop-shadow(0 0 0 rgba(169, 139, 255, 0)); }
+  45% { fill: #dccfff; filter: drop-shadow(0 0 16px rgba(190, 165, 255, 1)); }
+  60% { fill: #d3c3ff; filter: drop-shadow(0 0 14px rgba(180, 152, 255, 0.9)); }
+  100% { fill: #a98bff; filter: drop-shadow(0 0 0 rgba(169, 139, 255, 0)); }
+}
+@keyframes marca-ojo {
+  0% { opacity: 1; transform: scaleY(0.15); }
+  15%, 58% { opacity: 1; transform: none; }
+  74% { opacity: 1; transform: scaleY(0.15); }
+  75%, 100% { opacity: 0; transform: scaleY(0.15); }
+}
+@keyframes marca-guino { 0%, 74% { opacity: 0; } 75%, 100% { opacity: 1; } }
 .barra-derecha { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .etiqueta {
   margin: 0;
@@ -189,7 +215,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 4px 32px 48px; }
   border: 0;
   border-radius: 50%;
   background: var(--relleno-suave);
-  color: var(--acento);
+  color: var(--acento-claro, var(--acento));
   cursor: pointer;
   flex: none;
   transition: background var(--rapido) var(--suave), transform var(--medio) var(--resorte);
@@ -247,6 +273,10 @@ main.disposicion {
 /* el último mood aplicado queda con un aro del acento hasta que toques otra luz o grupo */
 .mood.activo .mood-circulo {
   box-shadow: 0 0 0 2px var(--fondo-2), 0 0 0 4px var(--acento), 0 0 14px color-mix(in srgb, var(--acento) 55%, transparent);
+}
+/* con el fondo de color, el aro va blanco: así el círculo no se confunde con lo de atrás */
+.con-ambiente .mood.activo .mood-circulo {
+  box-shadow: 0 0 0 2.5px #0b0b0e, 0 0 0 5px #fff, 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 /* aplicando: un aro que gira alrededor del círculo */
 .mood.aplicando .mood-boton::after {
@@ -719,7 +749,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   border: 0;
   border-radius: 12px;
   background: var(--relleno-suave);
-  color: var(--acento);
+  color: var(--acento-claro, var(--acento));
   cursor: pointer;
   font-size: 15px;
   font-weight: 500;
@@ -1085,7 +1115,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   padding: 0;
   border: 0;
   background: none;
-  color: var(--acento);
+  color: var(--acento-claro, var(--acento));
   font: inherit;
   text-decoration: underline;
   cursor: pointer;

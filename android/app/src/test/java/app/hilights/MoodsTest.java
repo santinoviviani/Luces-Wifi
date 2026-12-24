@@ -287,8 +287,82 @@ public class MoodsTest {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals("Falló: Balcón (no responde)", aviso.getText().toString());
         Datos.estado(c, Datos.LISTO, "Lectura", "");
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1));
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3));  // se queda un momento para que se vea el humo
         assertTrue(a.isFinishing());
+    }
+
+    @Test
+    public void laFranjaApareceDondeSeElige() throws Exception {
+        android.view.WindowManager.LayoutParams p = Robolectric.buildActivity(Franja.class).setup().get().getWindow().getAttributes();
+        assertEquals(android.view.Gravity.BOTTOM, p.gravity);  // sin elegir: abajo, como siempre
+        // Se elige manteniendo apretado el botón
+        ElegirBoton e = Robolectric.buildActivity(ElegirBoton.class).setup().get();
+        LinearLayout lista = e.findViewById(R.id.lista);
+        for (int n = 0; n < 200 && lista.getChildCount() == 0; n++) {
+            Thread.sleep(50);
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        }
+        assertTrue(((android.widget.RadioButton) e.findViewById(R.id.abajo)).isChecked());
+        e.findViewById(R.id.izquierda).performClick();
+        assertFalse(((android.widget.RadioButton) e.findViewById(R.id.abajo)).isChecked());
+        foto(((android.view.ViewGroup) e.findViewById(android.R.id.content)).getChildAt(0), 344, -700, "elegir_boton");
+        e.findViewById(R.id.guardar).performClick();
+        assertEquals(Datos.IZQUIERDA, Datos.lado(c));
+
+        int[] bordes = {android.view.Gravity.TOP, android.view.Gravity.LEFT | android.view.Gravity.CENTER_VERTICAL,
+                android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL};
+        String[] lados = {Datos.ARRIBA, Datos.IZQUIERDA, Datos.DERECHA};
+        for (int i = 0; i < 3; i++) {
+            Datos.elegirLado(c, lados[i]);
+            Franja a = Robolectric.buildActivity(Franja.class).setup().get();
+            p = a.getWindow().getAttributes();
+            assertEquals(bordes[i], p.gravity);
+            assertEquals(6, ((LinearLayout) a.findViewById(R.id.lista)).getChildCount());
+            assertEquals(i == 0, p.width == android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+            View v = ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+            if (i == 1) foto(v, 108, -400, "franja_columna");  // no entran todos: se desliza
+        }
+    }
+
+    private static int transparentes(Bitmap b) {
+        int n = 0;
+        for (int y = 0; y < b.getHeight(); y++) for (int x = 0; x < b.getWidth(); x++) if (b.getPixel(x, y) >>> 24 < 250) n++;
+        return n;
+    }
+
+    @Test
+    public void elHumoSaleDelCirculoYLlenaTodo() {
+        int[] colores = {0xFFFF5A0A, 0xFFFF1E5A};
+        int[] t = Humo.tamano(360, 120);
+        int todo = t[0] * t[1], anterior = todo + 1;
+        for (int ms : new int[]{0, 400, 750, 1100, Humo.DURA}) {
+            int faltan = transparentes(Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, ms, null));
+            assertTrue(ms + ": " + faltan, faltan < anterior);
+            anterior = faltan;
+        }
+        assertEquals(0, anterior);
+        Bitmap b = Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, 400, null);
+        assertTrue(b.getPixel((int) (t[0] * .15f), t[1] / 2) >>> 24 > 200);  // ya salió del círculo
+        assertEquals(0, b.getPixel(t[0] - 1, t[1] / 2) >>> 24);  // y del otro lado todavía no llegó
+        assertEquals(0, Humo.colores(new int[]{0xFF4A4A4F}).length);  // todo apagado: sin humo
+    }
+
+    @Test
+    public void elWidgetQuedaConElHumoQuietoYSiFallaSeVa() throws Exception {
+        int id = widget(80, "Noche", "Cine", "Fiesta");
+        android.widget.ImageView humo = sombra.getViewFor(id).findViewById(R.id.humo);
+        assertTrue(humo.getDrawable() == null || ((android.graphics.drawable.BitmapDrawable) humo.getDrawable()).getBitmap() == null);
+        WidgetMoods.humo(c, Humo.colores(Datos.moods(c).get(3).colores), "Fiesta");
+        WidgetMoods.dibujarTodos(c);
+        View v = sombra.getViewFor(id);
+        Bitmap uno = ((android.graphics.drawable.BitmapDrawable) ((android.widget.ImageView) v.findViewById(R.id.humo)).getDrawable()).getBitmap();
+        foto(v, 342, 80, "widget_humo");
+        WidgetMoods.dibujarTodos(c);
+        Bitmap dos = ((android.graphics.drawable.BitmapDrawable) ((android.widget.ImageView) sombra.getViewFor(id).findViewById(R.id.humo)).getDrawable()).getBitmap();
+        assertTrue(uno.sameAs(dos));  // quieto
+        assertEquals("Fiesta", Datos.moodDelHumo(c));
+        WidgetMoods.humo(c, new int[0], "");
+        assertEquals(0, Datos.humo(c).length);
     }
 
     @Test

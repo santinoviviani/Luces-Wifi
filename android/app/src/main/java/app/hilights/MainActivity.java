@@ -17,7 +17,8 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
     private FrameLayout marco;
     private WebView web;
-    private TextView aviso;
+    private TextView aviso;  // solo si no se pudo abrir
+    private Carita carita;
 
     @Override
     protected void onCreate(Bundle estado) {
@@ -31,13 +32,16 @@ public class MainActivity extends Activity {
             return m.consumeSystemWindowInsets();
         });
         aviso = new TextView(this);
-        aviso.setText("Abriendo Hi-lights…");
         aviso.setTextColor(0xFFB9B9C2);
         aviso.setTextSize(16);
         aviso.setTextIsSelectable(true);
         aviso.setPadding(48, 48, 48, 48);
         marco.addView(aviso);
-        setContentView(marco);
+        carita = new Carita(this);
+        FrameLayout todo = new FrameLayout(this);
+        todo.addView(marco);
+        todo.addView(carita);  // encima de todo, hasta que la pantalla esté lista
+        setContentView(todo);
 
         new Thread(() -> {
             try {
@@ -47,9 +51,14 @@ public class MainActivity extends Activity {
                 Motor.copiarMoods(this);
             } catch (Throwable e) {
                 Log.e("Hi-lights", "No arrancó", e);
-                runOnUiThread(() -> aviso.setText("No se pudo abrir Hi-lights.\n\n" + e));
+                runOnUiThread(() -> noAbrio(e));
             }
         }).start();
+    }
+
+    void noAbrio(Throwable e) {
+        carita.setVisibility(View.GONE);
+        aviso.setText("No se pudo abrir Hi-lights.\n\n" + e);
     }
 
     private void mostrar(String url) {
@@ -70,13 +79,26 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String u) {
-                aviso.setVisibility(View.GONE);
-                BotonFranja.ofrecer(MainActivity.this);
+                cuandoSeVea(20, () -> carita.irse(() -> {
+                    if (isDestroyed()) return;
+                    carita.setVisibility(View.GONE);
+                    aviso.setVisibility(View.GONE);
+                    BotonFranja.ofrecer(MainActivity.this);
+                }));
             }
         });
         marco.addView(web, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(url);
+    }
+
+    /** Espera (como mucho un segundo) a que la página tenga las luces: el círculo se abre y ya se ven. */
+    private void cuandoSeVea(int veces, Runnable seguir) {
+        if (isDestroyed()) return;
+        web.evaluateJavascript("!!document.querySelector('.luz')", si -> {
+            if ("true".equals(si) || veces <= 0) seguir.run();
+            else carita.postDelayed(() -> cuandoSeVea(veces - 1, seguir), 50);
+        });
     }
 
     /** Al volver: un mood del widget o del botón pudo cambiar las luces. */
@@ -92,6 +114,27 @@ public class MainActivity extends Activity {
         super.onPause();
         if (web == null) return;
         android.content.Context c = getApplicationContext();
+        // El humo del widget queda con los colores que tienen las luces ahora
+        web.evaluateJavascript("typeof coloresAmbiente === 'object' && luces.length && luces.every((l) => l.estado !== 'consultando')"
+                + " ? [coloresAmbiente, moodActivo || ''] : null", r -> {
+            int[] colores;
+            String mood;
+            try {
+                if (r == null || r.equals("null")) return;  // todavía no se leyeron
+                org.json.JSONArray a = new org.json.JSONArray(r), cs = a.getJSONArray(0);
+                mood = a.getString(1);
+                colores = new int[cs.length()];
+                for (int i = 0; i < colores.length; i++) {
+                    org.json.JSONArray x = cs.getJSONArray(i);
+                    colores[i] = android.graphics.Color.rgb(x.getInt(0), x.getInt(1), x.getInt(2));
+                }
+            } catch (org.json.JSONException e) {
+                return;
+            }
+            if (java.util.Arrays.equals(colores, Datos.humo(c))) return;
+            WidgetMoods.humo(c, colores, mood);
+            WidgetMoods.dibujarTodos(c);
+        });
         new Thread(() -> {
             try {
                 Motor.copiarMoods(c);

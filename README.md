@@ -4,7 +4,26 @@
 
 <p align="center"><img src="docs/celular.png" width="560" alt="Hi-lights en el celular: a la izquierda las luces y los moods; a la derecha, los horarios de una luz"></p>
 
-*Capturas del modo demo (`python app.py --demo`), con luces simuladas.*
+<p align="center">
+  <img src="docs/videos/inicio.gif" width="230" alt="Al abrir la app, la lamparita guiña, brilla y su círculo se abre mostrando las luces">
+  <img src="docs/videos/moods.gif" width="230" alt="Al tocar un mood, sale humo de colores de su círculo y llena el fondo">
+  <img src="docs/videos/widget.gif" width="230" alt="El widget de moods, que se llena de humo con los colores del que se toca">
+</p>
+
+*Todo con luces simuladas (`python app.py --demo`). El inicio y el widget son montajes con
+los dibujos reales de la app.*
+
+**Videos cortos:** [inicio](docs/videos/01-inicio.mp4) ·
+[logo](docs/videos/02-logo.mp4) ·
+[luces](docs/videos/03-luces.mp4) ·
+[moods](docs/videos/04-moods.mp4) ·
+[moods en el celular](docs/videos/05-moods-celular.mp4) ·
+[crear un mood](docs/videos/06-crear-mood.mp4) ·
+[grupos](docs/videos/07-grupos.mp4) ·
+[horarios](docs/videos/08-horarios.mp4) ·
+[programación](docs/videos/09-programacion.mp4) ·
+[barra de moods](docs/videos/10-barra-moods.mp4) ·
+[widget](docs/videos/11-widget.mp4)
 
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas.
 **Anda en Windows y en Android**, sin anuncios ni cuentas propias. Prender, apagar y
@@ -24,6 +43,8 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 - **Grupos**: varias luces con un nombre, que se manejan juntas. Si una no responde,
   las demás siguen y la tarjeta avisa cuál falló.
 - **Moods**: guardan cómo están algunas luces y las vuelven a dejar así con un toque.
+- **Fondo con los colores de tus luces**: un humo que sale del mood que tocás y acompaña
+  cada cambio. Con todo apagado, queda el fondo oscuro.
 - **Horarios**: muestra, crea, edita y borra los horarios que tiene cada luz. Los
   ejecutan las luces (o la nube de Tuya), así que andan con la app cerrada y la compu
   apagada. Un horario se puede apagar **solo esta vez** y vuelve solo.
@@ -40,7 +61,7 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 |---|---|---|
 | Luces, grupos, moods, horarios y programaciones | Sí | Sí |
 | Cómo se ve | Ventana propia de Edge | App, no necesita la compu prendida |
-| Moods sin abrir la app | No | Widget y botón en los ajustes rápidos |
+| Moods sin abrir la app | No | Widget y botón en los ajustes rápidos (la barra aparece arriba, abajo o a los costados) |
 | «Solo esta vez» vuelve con la app cerrada | No: avisa al abrirla | Sí |
 
 Los dos guardan sus propios moods, grupos y programaciones: no se sincronizan.

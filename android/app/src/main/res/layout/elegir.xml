@@ -6,6 +6,17 @@
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp">
         <LinearLayout android:id="@+id/lista" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
     </ScrollView>
+    <LinearLayout android:id="@+id/donde" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:orientation="vertical" android:visibility="gone">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="¿Dónde aparecen?" android:textColor="#FFFFFF" android:textSize="15sp" />
+        <RadioGroup android:id="@+id/lados" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:layout_marginBottom="6dp" android:background="@drawable/fondo_lados" android:orientation="horizontal" android:padding="3dp">
+            <RadioButton android:id="@+id/arriba" android:tag="arriba" android:text="Arriba" style="@style/Lado" />
+            <RadioButton android:id="@+id/abajo" android:tag="abajo" android:text="Abajo" style="@style/Lado" />
+            <RadioButton android:id="@+id/izquierda" android:tag="izquierda" android:text="Izquierda" style="@style/Lado" />
+            <RadioButton android:id="@+id/derecha" android:tag="derecha" android:text="Derecha" style="@style/Lado" />
+        </RadioGroup>
+    </LinearLayout>
     <TextView android:id="@+id/aviso" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#B9B9C2" android:textSize="14sp" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="end">
         <Button android:id="@+id/cancelar" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cancelar" android:textAllCaps="false" />

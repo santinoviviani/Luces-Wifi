@@ -1,8 +1,12 @@
 package app.hilights;
 
+import android.view.View;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+
 import java.util.List;
 
-/** Qué moods muestra el botón «Moods» de los ajustes rápidos. Se abre manteniendo apretado el botón. */
+/** Qué moods muestra el botón «Moods» de los ajustes rápidos y dónde aparecen. Se abre manteniendo apretado el botón. */
 public class ElegirBoton extends Elegir {
     @Override
     String titulo() {
@@ -30,7 +34,15 @@ public class ElegirBoton extends Elegir {
     }
 
     @Override
+    void preparar() {
+        findViewById(R.id.donde).setVisibility(View.VISIBLE);
+        ((RadioButton) findViewById(R.id.lados).findViewWithTag(Datos.lado(this))).setChecked(true);
+    }
+
+    @Override
     void guardar(List<String> nombres) {
+        RadioGroup lados = findViewById(R.id.lados);
+        Datos.elegirLado(this, (String) lados.findViewById(lados.getCheckedRadioButtonId()).getTag());
         Datos.elegirBoton(this, nombres);
         finish();
     }

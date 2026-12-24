@@ -411,6 +411,7 @@ function desdeHtml(html) {
 }
 
 function dibujarLuz(luz) {
+  pedirAmbiente();
   const viejo = document.querySelector(`[data-luz="${luz.id}"]`);
   if (viejo && arrastrando && viejo.contains(arrastrando)) {
     pendientes.add("luz:" + luz.id);
@@ -802,12 +803,13 @@ async function aplicarMood(m) {
     dibujarLuz(l);
   });
   dibujarGrupos();
+  ambientar(document.querySelector(`[data-mood="${moods.indexOf(m)}"] .mood-circulo`));
   try {
     const r = await api("/api/moods/aplicar", { nombre: m.nombre });
     const partes = [];
     if (r.fallas.length) partes.push("Falló: " + r.fallas.join(", "));
     if (r.faltan.length) partes.push("Falta: " + r.faltan.join(", ") + " (se aplicó con las demás)");
-    resultadoMoods(partes.length ? `${m.nombre}: ${partes.join(" · ")}` : `${m.nombre} aplicado`);
+    if (partes.length) resultadoMoods(`${m.nombre}: ${partes.join(" · ")}`); // si salió bien, ya se ve
     if (!r.fallas.length) moodActivo = m.nombre;
     salio = r.fallas.length < afectadas.length;
   } catch (e) {
@@ -818,6 +820,208 @@ async function aplicarMood(m) {
   dibujarMoods();
   afectadas.forEach(leerLuz); // cómo quedó cada luz (si una falló, vuelve a su valor real)
 }
+
+// ---------- ambiente: el fondo toma los colores de las luces ----------
+// Misma regla que el círculo de un mood: los colores de las luces en ronda, con las apagadas en
+// gris. Con todo apagado queda el fondo normal. Al tocar un mood sale como una burbuja de humo
+// de su círculo; con cualquier otro cambio, se funde.
+
+const ambiente = document.getElementById("ambiente");
+let coloresAmbiente = []; // los que se están viendo
+let esperaAmbiente = null;
+
+// Varias luces cambian casi juntas: se espera un momento para no cambiar el fondo por cada una
+function pedirAmbiente() {
+  clearTimeout(esperaAmbiente);
+  esperaAmbiente = setTimeout(ambientar, 250);
+}
+
+function coloresDeLasLuces() {
+  const vistas = luces.filter((l) => l.controles && l.estado !== "no-responde").map(vista);
+  if (!vistas.some((c) => c.encendida)) return [];
+  const colores = vistas.map((c) => (c.encendida ? colorDeLuz(c) || ORO : [74, 74, 79]));
+  return [...new Set(colores.map(String))].map((c) => c.split(",").map(Number));
+}
+
+// Al releer, una luz puede devolver casi el mismo color: eso no cuenta como cambio
+function mismosColores(a, b) {
+  return a.length === b.length && a.every((c, i) => c.every((x, j) => Math.abs(x - b[i][j]) <= 12));
+}
+
+// Más oscuro, para que se lean los textos: los colores muy claros bajan más que los otros
+function paraFondo(rgb) {
+  const [r, g, b] = rgb.map((v) => (v / 255) ** 2.2);
+  const luz = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const baja = Math.min(0.75, (0.05 / Math.max(luz, 0.001)) ** (1 / 2.2));
+  return rgb.map((v) => Math.round(v * baja));
+}
+
+// El humo: ruido suave que se deforma a sí mismo, pintado con los colores en ronda. Los colores
+// nuevos avanzan sobre «antes», una foto de lo que se veía, así un cambio puede pisar a otro.
+const HUMO = `
+precision highp float;
+uniform vec2 tam, centro;
+uniform float t, avance, burbuja, cuantos, r0, r1;
+uniform vec3 colores[8];
+uniform sampler2D antes;
+float azar(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float ruido(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(azar(i), azar(i + vec2(1, 0)), f.x), mix(azar(i + vec2(0, 1)), azar(i + vec2(1, 1)), f.x), f.y);
+}
+float nube(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * ruido(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3; a *= 0.5; }
+  return s / 0.9375;
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / tam;
+  vec2 p = (gl_FragCoord.xy - 0.5 * tam) / min(tam.x, tam.y);
+  vec2 q = vec2(nube(p * 1.3 + vec2(0.0, t)), nube(p * 1.3 + vec2(5.2, 1.3 - t)));
+  vec2 r = vec2(nube(p * 1.3 + 2.6 * q + vec2(1.7 + 0.8 * t, 9.2)), nube(p * 1.3 + 2.6 * q + vec2(8.3, 2.8 - 0.7 * t)));
+  float humo = nube(p * 1.2 + 2.8 * r);
+  // Los colores en ronda desde los 210 grados, como el círculo, pero arrastrados por el humo
+  vec2 d = p + (q - 0.5) * 0.9 + (r - 0.5) * 0.9;
+  float u = fract((atan(d.x, d.y) - 3.665191) / 6.283185);
+  vec3 color = vec3(0), todos = vec3(0);
+  float peso = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= cuantos) break;
+    float lejos = abs(u - float(i) / cuantos);
+    float w = smoothstep(0.0, 1.0, max(0.0, 1.0 - min(lejos, 1.0 - lejos) * cuantos));
+    color += colores[i] * w; peso += w; todos += colores[i] / cuantos;
+  }
+  color = mix(todos, color / max(peso, 0.001), smoothstep(0.0, 0.3, length(d)));
+  color *= mix(0.45, 1.25, smoothstep(0.25, 0.7, humo));
+  color += color * 0.35 * smoothstep(0.55, 0.8, r.x);
+  color += (azar(gl_FragCoord.xy) - 0.5) / 255.0;
+  vec4 nuevo = cuantos > 0.0 ? vec4(clamp(color, 0.0, 1.0), 1.0) : vec4(0);
+  // La burbuja crece con el borde ondulado, como tinta en el agua
+  float lejos = distance(gl_FragCoord.xy, centro) / min(tam.x, tam.y);
+  float radio = mix(r0, r1, avance);
+  float borde = min(0.16, radio * 0.35);
+  float onda = (humo - 0.5) * min(0.75, radio * 1.1) + (q.x - 0.5) * min(0.5, radio * 0.7);
+  float llego = burbuja > 0.5 ? smoothstep(-borde, borde, radio - lejos + onda) : avance;
+  gl_FragColor = mix(texture2D(antes, uv), nuevo, avance >= 1.0 ? 1.0 : llego);
+}`;
+
+const quieto = matchMedia("(prefers-reduced-motion: reduce)");
+let gl = null;
+let lugarHumo = null; // las variables del programa
+let cambioHumo = null; // {desde, dura, burbuja}: el cambio de colores en camino
+let cuadroHumo = 0;
+let ultimoHumo = 0;
+
+function prepararHumo() {
+  gl = ambiente.getContext("webgl", { premultipliedAlpha: true, antialias: false, powerPreference: "low-power" });
+  if (!gl) return;
+  const programa = gl.createProgram();
+  for (const [tipo, texto] of [[gl.VERTEX_SHADER, "attribute vec2 a; void main() { gl_Position = vec4(a, 0, 1); }"], [gl.FRAGMENT_SHADER, HUMO]]) {
+    const parte = gl.createShader(tipo);
+    gl.shaderSource(parte, texto);
+    gl.compileShader(parte);
+    gl.attachShader(programa, parte);
+  }
+  gl.bindAttribLocation(programa, 0, "a");
+  gl.linkProgram(programa);
+  if (!gl.getProgramParameter(programa, gl.LINK_STATUS)) {
+    console.warn("El humo no se pudo preparar:", gl.getProgramInfoLog(programa));
+    gl = null;
+    return;
+  }
+  gl.useProgram(programa);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+                        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, q, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  lugarHumo = Object.fromEntries(["tam", "centro", "t", "avance", "burbuja", "cuantos", "r0", "r1", "colores"]
+    .map((n) => [n, gl.getUniformLocation(programa, n)]));
+  medirHumo();
+}
+
+function medirHumo() {
+  if (!gl) return;
+  const escala = 300 / Math.max(innerWidth, innerHeight, 1);
+  ambiente.width = Math.max(1, Math.round(innerWidth * escala));
+  ambiente.height = Math.max(1, Math.round(innerHeight * escala));
+  gl.viewport(0, 0, ambiente.width, ambiente.height);
+  gl.uniform2f(lugarHumo.tam, ambiente.width, ambiente.height);
+}
+
+function pintarHumo(ahora) {
+  const c = cambioHumo;
+  const k = c ? Math.min(1, (ahora - c.desde) / c.dura) : 1;
+  // La burbuja arranca con los colores vivos del mood y después baja a los del fondo
+  const vivo = c && c.burbuja ? 0.8 * (1 - Math.min(1, Math.max(0, (ahora - c.desde) / c.dura - 0.4) / 0.9)) : 0;
+  const lista = coloresAmbiente.slice(0, 8);
+  const todos = new Float32Array(24);
+  lista.forEach((color, i) => mezclar(paraFondo(color), color, vivo).forEach((v, j) => { todos[i * 3 + j] = v / 255; }));
+  gl.uniform3fv(lugarHumo.colores, todos);
+  gl.uniform1f(lugarHumo.cuantos, lista.length);
+  gl.uniform1f(lugarHumo.t, (ahora / 1000 % 36000) * 0.035);
+  gl.uniform1f(lugarHumo.avance, k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) ** 2);
+  gl.uniform1f(lugarHumo.burbuja, c && c.burbuja ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  ultimoHumo = ahora;
+  if (c && ahora - c.desde >= c.dura * (c.burbuja ? 1.3 : 1)) cambioHumo = null;
+}
+
+// En un cambio va fluido; después, 20 cuadros por segundo alcanzan para algo tan lento.
+// Con la app tapada o minimizada el navegador lo frena solo.
+function moverHumo(ahora) {
+  cuadroHumo = 0;
+  if (!gl) return;
+  if (cambioHumo || ahora - ultimoHumo > 48) pintarHumo(ahora);
+  if (cambioHumo || (coloresAmbiente.length && !quieto.matches)) cuadroHumo = requestAnimationFrame(moverHumo);
+}
+
+function seguirHumo() {
+  if (!cuadroHumo) cuadroHumo = requestAnimationFrame(moverHumo);
+}
+
+function ambientar(circulo) {
+  clearTimeout(esperaAmbiente);
+  const colores = coloresDeLasLuces();
+  if (!circulo && mismosColores(colores, coloresAmbiente)) return;
+  document.body.classList.toggle("con-ambiente", colores.length > 0);
+  if (!gl) { // sin placa de video: los colores quietos
+    coloresAmbiente = colores;
+    const p = colores.map((c) => `rgb(${paraFondo(c)})`);
+    ambiente.style.background = p.length ? `conic-gradient(from 210deg, ${[...p, p[0]].join(", ")})` : "";
+    return;
+  }
+  const ahora = performance.now();
+  pintarHumo(ahora);
+  gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, ambiente.width, ambiente.height, 0);
+  coloresAmbiente = colores;
+  const burbuja = Boolean(circulo && colores.length);
+  cambioHumo = { desde: ahora, dura: quieto.matches ? 1 : burbuja ? 2400 : 1300, burbuja };
+  if (burbuja) {
+    const r = circulo.getBoundingClientRect();
+    const menor = Math.min(innerWidth, innerHeight);
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    gl.uniform2f(lugarHumo.centro, (x / innerWidth) * ambiente.width, (1 - y / innerHeight) * ambiente.height);
+    gl.uniform1f(lugarHumo.r0, r.width / 2 / menor);
+    gl.uniform1f(lugarHumo.r1, Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) / menor + 0.5);
+  }
+  seguirHumo();
+}
+
+prepararHumo();
+addEventListener("resize", () => {
+  medirHumo();
+  if (gl && coloresAmbiente.length) pintarHumo(performance.now()); // cambiar el tamaño borra el lienzo
+});
+// El celular puede sacarle la placa de video a una app que quedó atrás
+ambiente.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = null; });
+ambiente.addEventListener("webglcontextrestored", () => { prepararHumo(); seguirHumo(); });
+quieto.addEventListener("change", seguirHumo);
 
 // Guardar mood: primero se leen las luces, después se elige cuáles entran
 
@@ -3998,3 +4202,9 @@ addEventListener("pagehide", () => {
 });
 
 iniciar();
+
+// ---------- la marca guiña al pasarle el mouse o tocarla ----------
+
+const marca = document.getElementById("marca");
+marca.addEventListener("pointerenter", () => marca.classList.add("guinando"));
+marca.addEventListener("animationend", (e) => { if (e.animationName === "marca-brillo") marca.classList.remove("guinando"); });

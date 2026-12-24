@@ -96,6 +96,17 @@ final class Datos {
         guardar(c, "botones", nombres.containsAll(nombres(moods(c))) ? new ArrayList<>() : nombres);
     }
 
+    static final String ARRIBA = "arriba", ABAJO = "abajo", IZQUIERDA = "izquierda", DERECHA = "derecha";
+
+    /** Contra qué borde aparece la franja de moods. */
+    static String lado(Context c) {
+        return archivo(c).getString("lado", ABAJO);
+    }
+
+    static void elegirLado(Context c, String lado) {
+        archivo(c).edit().putString("lado", lado).commit();
+    }
+
     private static List<String> lista(Context c, String clave) {
         List<String> n = new ArrayList<>();
         try {
@@ -117,6 +128,27 @@ final class Datos {
 
     static void olvidar(Context c, int widget) {
         archivo(c).edit().remove("widget_" + widget).commit();
+    }
+
+    // ---- el humo del widget: los colores y de qué mood salió ("": de las luces, al cerrar la app)
+
+    static int[] humo(Context c) {
+        String s = archivo(c).getString("humo", "");
+        if (s.isEmpty()) return new int[0];
+        String[] p = s.split(",");
+        int[] n = new int[p.length];
+        for (int i = 0; i < n.length; i++) n[i] = Integer.parseInt(p[i]);
+        return n;
+    }
+
+    static String moodDelHumo(Context c) {
+        return archivo(c).getString("humo_mood", "");
+    }
+
+    static void guardarHumo(Context c, int[] colores, String mood) {
+        StringBuilder s = new StringBuilder();
+        for (int x : colores) s.append(s.length() > 0 ? "," : "").append(x);
+        archivo(c).edit().putString("humo", s.toString()).putString("humo_mood", mood).commit();
     }
 
     // ---- cómo va el último toque: "paso\nmood\ntexto"

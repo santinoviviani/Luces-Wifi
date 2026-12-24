@@ -1,13 +1,17 @@
 package app.hilights;
 
+import android.animation.ValueAnimator;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -18,6 +22,7 @@ import java.util.List;
 public class WidgetMoods extends AppWidgetProvider {
     private static final String APLICAR = "app.hilights.APLICAR";
     static final int MAXIMO = 8;
+    private static final int BORDE = 6;  // el margen alrededor de los moods, en dp
     private static final int NOMBRE = 19;  // lo que ocupa el nombre debajo del círculo, en dp
 
     static void dibujarTodos(Context c) {
@@ -25,11 +30,95 @@ public class WidgetMoods extends AppWidgetProvider {
         for (int id : w.getAppWidgetIds(new ComponentName(c, WidgetMoods.class))) dibujar(c, w, id);
     }
 
-    static void dibujar(Context c, AppWidgetManager w, int id) {
-        List<String> elegidos = Datos.elegidos(c, id);
-        List<Datos.Mood> moods = new ArrayList<>();
-        for (Datos.Mood m : Datos.moods(c)) if (elegidos.contains(m.nombre)) moods.add(m);
+    /** Los moods de un widget y cómo se acomodan. Tamaños en dp. */
+    private static final class Medidas {
+        final List<Datos.Mood> moods = new ArrayList<>();
+        final int ancho, alto, columnas, filas, celdaAncho, celdaAlto, circulo;
+        final boolean nombres;
 
+        Medidas(Context c, AppWidgetManager w, int id) {
+            List<String> elegidos = Datos.elegidos(c, id);
+            for (Datos.Mood m : Datos.moods(c)) if (elegidos.contains(m.nombre)) moods.add(m);
+            // Tamaño con el celular parado, sin los bordes. Si el escritorio no lo dice, el de fábrica (4x1)
+            Bundle o = w.getAppWidgetOptions(id);
+            int a = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+            int b = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+            ancho = (a > 0 ? a : 320) - 2 * BORDE;
+            alto = (b > 0 ? b : 80) - 2 * BORDE;
+            columnas = columnas(moods.size(), ancho, alto);
+            filas = (moods.size() + columnas - 1) / columnas;
+            celdaAncho = ancho / columnas;
+            celdaAlto = alto / Math.max(1, filas);
+            nombres = conNombres(celdaAncho, celdaAlto);
+            circulo = Math.max(20, Math.min(76, circulo(celdaAncho, celdaAlto)));
+        }
+    }
+
+    // ---- el humo: se expande al tocar un mood y después queda quieto
+
+    private static volatile long empezo = 0;  // cuándo salió el que se está expandiendo; 0: está quieto
+    private static int[] antes = {};  // los colores que tapa
+
+    /** Cambia el humo sin animarlo (se ve en el próximo dibujo). */
+    static synchronized void humo(Context c, int[] colores, String mood) {
+        empezo = 0;
+        Datos.guardarHumo(c, colores, mood);
+    }
+
+    private static synchronized long expandir(Context c, Datos.Mood m) {
+        antes = Datos.humo(c);
+        Datos.guardarHumo(c, Humo.colores(m.colores), m.nombre);
+        return empezo = SystemClock.uptimeMillis();
+    }
+
+    /** El humo de un widget en este momento, o null si no lleva. */
+    private static Bitmap imagen(Context c, Medidas m, float escala) {
+        int[] colores = Datos.humo(c);
+        long hace = SystemClock.uptimeMillis() - empezo;
+        int lugar = Datos.nombres(m.moods).indexOf(Datos.moodDelHumo(c));
+        boolean creciendo = empezo != 0 && hace < Humo.TOTAL && lugar >= 0;
+        if (colores.length == 0 && !(creciendo && antes.length > 0)) return null;
+        float ancho = m.ancho + 2 * BORDE, alto = m.alto + 2 * BORDE;
+        int[] t = Humo.tamano(ancho, alto);
+        Bitmap chico;
+        if (creciendo) {
+            float x = BORDE + m.celdaAncho * (lugar % m.columnas + .5f);
+            float y = BORDE + m.celdaAlto * (lugar / m.columnas + .5f) - (m.nombres ? NOMBRE / 2f : 0);
+            Bitmap viejo = antes.length == 0 ? null : Humo.cuadro(t[0], t[1], antes, 0, .5f, .5f, Humo.QUIETO, null);
+            chico = Humo.cuadro(t[0], t[1], colores, 0, x / ancho, y / alto, (int) hace, viejo);
+        } else {
+            chico = Humo.cuadro(t[0], t[1], colores, 0, .5f, .5f, Humo.QUIETO, null);
+        }
+        Bitmap b = Bitmap.createBitmap(Math.round(ancho * escala), Math.round(alto * escala), Bitmap.Config.ARGB_8888);
+        Humo.estirar(new Canvas(b), chico, b.getWidth(), b.getHeight(), 24 * escala, 255);
+        return b;
+    }
+
+    /** Un cuadro de la expansión: cambia solo el humo. */
+    private static synchronized void avanzar(Context c) {
+        AppWidgetManager w = AppWidgetManager.getInstance(c);
+        for (int id : w.getAppWidgetIds(new ComponentName(c, WidgetMoods.class))) {
+            RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
+            v.setImageViewBitmap(R.id.humo, imagen(c, new Medidas(c, w, id), 1));
+            w.partiallyUpdateAppWidget(id, v);
+        }
+    }
+
+    /** Toda la expansión. Se corta si se tocó otro mood o si falló. */
+    private static void animar(Context c, long mio) {
+        while (empezo == mio && SystemClock.uptimeMillis() - mio < Humo.TOTAL) {
+            long t = SystemClock.uptimeMillis();
+            avanzar(c);
+            SystemClock.sleep(Math.max(10, 66 - (SystemClock.uptimeMillis() - t)));
+        }
+        if (empezo != mio) return;
+        dibujarTodos(c);
+    }
+
+    static synchronized void dibujar(Context c, AppWidgetManager w, int id) {
+        Medidas t = new Medidas(c, w, id);
+        List<Datos.Mood> moods = t.moods;
+        int columnas = t.columnas;
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         v.removeAllViews(R.id.filas);
         v.setViewVisibility(R.id.vacio, moods.isEmpty() ? View.VISIBLE : View.GONE);
@@ -37,24 +126,14 @@ public class WidgetMoods extends AppWidgetProvider {
                 .setData(Uri.parse("hilights://elegir/" + id));
         v.setOnClickPendingIntent(R.id.vacio, PendingIntent.getActivity(c, 0, elegir,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-
-        // Tamaño con el celular parado, sin los bordes. Si el escritorio no lo dice, el de fábrica (4x1)
-        Bundle o = w.getAppWidgetOptions(id);
-        int ancho = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
-        int alto = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
-        ancho = (ancho > 0 ? ancho : 320) - 12;
-        alto = (alto > 0 ? alto : 80) - 12;
-        int columnas = columnas(moods.size(), ancho, alto);
-        int filas = (moods.size() + columnas - 1) / columnas;
-        int celdaAncho = ancho / columnas, celdaAlto = alto / Math.max(1, filas);
-        boolean nombres = conNombres(celdaAncho, celdaAlto);
-        int circulo = Math.max(20, Math.min(76, circulo(celdaAncho, celdaAlto)));
+        v.setImageViewBitmap(R.id.humo, imagen(c, t, 2));
+        String puesto = Datos.moodDelHumo(c);
         String[] estado = Datos.estado(c);
-        for (int f = 0; f < filas; f++) {
+        for (int f = 0; f < t.filas; f++) {
             RemoteViews fila = new RemoteViews(c.getPackageName(), R.layout.widget_fila);
             for (int i = f * columnas; i < (f + 1) * columnas; i++) {
                 if (i < moods.size()) {
-                    fila.addView(R.id.fila, boton(c, moods.get(i), estado, circulo, nombres));
+                    fila.addView(R.id.fila, boton(c, moods.get(i), estado, t.circulo, t.nombres, moods.get(i).nombre.equals(puesto)));
                 } else {  // lugar vacío: los de abajo quedan alineados con los de arriba
                     RemoteViews hueco = new RemoteViews(c.getPackageName(), R.layout.widget_mood);
                     hueco.setViewVisibility(R.id.mood, View.INVISIBLE);
@@ -91,9 +170,9 @@ public class WidgetMoods extends AppWidgetProvider {
         return mejor;
     }
 
-    private static RemoteViews boton(Context c, Datos.Mood m, String[] estado, int circulo, boolean nombres) {
+    private static RemoteViews boton(Context c, Datos.Mood m, String[] estado, int circulo, boolean nombres, boolean puesto) {
         RemoteViews b = new RemoteViews(c.getPackageName(), R.layout.widget_mood);
-        b.setImageViewBitmap(R.id.circulo, Dibujo.circulo(c, m.colores, circulo));
+        b.setImageViewBitmap(R.id.circulo, Dibujo.circulo(c, m.colores, circulo, puesto));
         b.setViewVisibility(R.id.nombre, nombres ? View.VISIBLE : View.GONE);
         String texto = m.nombre;
         if (estado != null && estado[1].equals(m.nombre)) {
@@ -112,7 +191,25 @@ public class WidgetMoods extends AppWidgetProvider {
     public void onReceive(Context c, Intent i) {
         if (APLICAR.equals(i.getAction())) {
             String mood = i.getStringExtra("mood");
-            if (mood != null) AplicarMood.pedir(c, mood);
+            if (mood == null) return;
+            long mio = 0;
+            for (Datos.Mood m : Datos.moods(c)) if (m.nombre.equals(mood)) mio = expandir(c, m);
+            AplicarMood.pedir(c, mood);
+            if (mio == 0) return;
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                empezo = 0;
+                dibujarTodos(c);
+                return;
+            }
+            long este = mio;
+            PendingResult seguir = goAsync();  // Android espera a que termine la expansión
+            new Thread(() -> {
+                try {
+                    animar(c, este);
+                } finally {
+                    if (seguir != null) seguir.finish();
+                }
+            }).start();
         } else {
             super.onReceive(c, i);
         }

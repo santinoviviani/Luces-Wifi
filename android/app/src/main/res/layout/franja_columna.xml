@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La franja contra el borde izquierdo o derecho -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:orientation="vertical" android:paddingVertical="10dp">
+    <TextView android:id="@+id/aviso" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+        android:paddingHorizontal="8dp" android:paddingVertical="6dp" android:textColor="#B9B9C2" android:textSize="13sp" android:accessibilityLiveRegion="polite" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
+        <LinearLayout android:id="@+id/lista" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" />
+    </ScrollView>
+</LinearLayout>
