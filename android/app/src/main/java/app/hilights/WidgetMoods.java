@@ -54,7 +54,7 @@ public class WidgetMoods extends AppWidgetProvider {
         }
     }
 
-    // ---- el humo: se expande al tocar un mood y después queda quieto
+    // ---- el humo: se expande al tocar un mood y después queda quieto y mate
 
     private static volatile long empezo = 0;  // cuándo salió el que se está expandiendo; 0: está quieto
     private static int[] antes = {};  // los colores que tapa
@@ -84,13 +84,13 @@ public class WidgetMoods extends AppWidgetProvider {
         if (creciendo) {
             float x = BORDE + m.celdaAncho * (lugar % m.columnas + .5f);
             float y = BORDE + m.celdaAlto * (lugar / m.columnas + .5f) - (m.nombres ? NOMBRE / 2f : 0);
-            Bitmap viejo = antes.length == 0 ? null : Humo.cuadro(t[0], t[1], antes, 0, .5f, .5f, Humo.QUIETO, null);
-            chico = Humo.cuadro(t[0], t[1], colores, 0, x / ancho, y / alto, (int) hace, viejo);
+            Bitmap viejo = antes.length == 0 ? null : Humo.cuadro(t[0], t[1], antes, 0, .5f, .5f, Humo.QUIETO, null, Humo.MATE);
+            chico = Humo.cuadro(t[0], t[1], colores, 0, x / ancho, y / alto, (int) hace, viejo, Humo.MATE);
         } else {
-            chico = Humo.cuadro(t[0], t[1], colores, 0, .5f, .5f, Humo.QUIETO, null);
+            chico = Humo.cuadro(t[0], t[1], colores, 0, .5f, .5f, Humo.QUIETO, null, Humo.MATE);
         }
         Bitmap b = Bitmap.createBitmap(Math.round(ancho * escala), Math.round(alto * escala), Bitmap.Config.ARGB_8888);
-        Humo.estirar(new Canvas(b), chico, b.getWidth(), b.getHeight(), 24 * escala, 255);
+        Humo.estirar(new Canvas(b), chico, b.getWidth(), b.getHeight(), 24 * escala);
         return b;
     }
 

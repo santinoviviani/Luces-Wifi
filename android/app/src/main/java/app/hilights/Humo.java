@@ -15,6 +15,7 @@ import android.graphics.Shader;
 final class Humo {
     static final int DURA = 1500;  // lo que tarda en llenar el rectángulo, en milisegundos
     static final int TOTAL = DURA * 13 / 10;  // y hasta que los colores bajan a los del fondo
+    static final float MATE = 1;  // qué tan mate queda el del widget: 0 nada, 1 del todo
     static final int QUIETO = Integer.MAX_VALUE;
     private static final int APAGADA = 0xFF4A4A4F;
 
@@ -37,11 +38,13 @@ final class Humo {
      *
      * @param tiempo cuánto se movió; siempre igual: queda quieto
      * @param antes  lo que se ve donde todavía no llegó (mismo tamaño), o null si nada
+     * @param mate   qué tan apagado y parejo termina, de 0 a 1; mientras sale va con sus colores
      */
-    static Bitmap cuadro(int w, int h, int[] colores, float tiempo, float cx, float cy, int ms, Bitmap antes) {
+    static Bitmap cuadro(int w, int h, int[] colores, float tiempo, float cx, float cy, int ms, Bitmap antes, float mate) {
         float k = Math.min(1, (float) ms / DURA), menor = Math.min(w, h);
         float avance = k < .5f ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
         float vivo = .8f * (1 - limitar(((float) ms / DURA - .4f) / .9f));
+        float apagar = mate * (1 - vivo / .8f);
         int n = colores.length;
         float[][] cs = new float[n][];
         float[] todos = new float[3];
@@ -81,6 +84,7 @@ final class Humo {
                     float centro = escalon(0, .3f, (float) Math.hypot(dx, dy));
                     float luz = (.45f + .8f * escalon(.25f, .7f, humo)) * (1 + .35f * escalon(.55f, .8f, r));
                     for (int j = 0; j < 3; j++) c[j] = (todos[j] + (c[j] / Math.max(peso, .001f) - todos[j]) * centro) * luz;
+                    if (apagar > 0) enMate(c, luz, apagar);
                 }
                 sale[y * w + x] = mezclar(c, n > 0 ? llego : 0, viejo == null ? 0 : viejo[y * w + x], 1 - llego);
             }
@@ -88,15 +92,21 @@ final class Humo {
         return Bitmap.createBitmap(sale, w, h, Bitmap.Config.ARGB_8888);
     }
 
+    /** Saca brillo y contraste: menos luces y sombras, y el color más cerca del gris. */
+    private static void enMate(float[] c, float luz, float cuanto) {
+        float parejo = 1 + (.72f / luz - 1) * .8f * cuanto;
+        float gris = (.3f * c[0] + .59f * c[1] + .11f * c[2]) * parejo;
+        for (int j = 0; j < 3; j++) c[j] = c[j] * parejo + (gris - c[j] * parejo) * .45f * cuanto + .03f * cuanto;
+    }
+
     /** Estira el dibujo chico a todo el rectángulo, con las puntas redondeadas. */
-    static void estirar(Canvas l, Bitmap chico, float ancho, float alto, float punta, int alfa) {
+    static void estirar(Canvas l, Bitmap chico, float ancho, float alto, float punta) {
         BitmapShader s = new BitmapShader(chico, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         Matrix m = new Matrix();
         m.setScale(ancho / chico.getWidth(), alto / chico.getHeight());
         s.setLocalMatrix(m);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         p.setShader(s);
-        p.setAlpha(alfa);
         l.drawRoundRect(new RectF(0, 0, ancho, alto), punta, punta, p);
     }
 

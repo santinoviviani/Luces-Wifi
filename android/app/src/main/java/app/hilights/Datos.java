@@ -151,6 +151,16 @@ final class Datos {
         archivo(c).edit().putString("humo", s.toString()).putString("humo_mood", mood).commit();
     }
 
+    // ---- por qué falló el último mood, hasta que se vuelva a usar la barra o el widget ("": no falló)
+
+    static String falla(Context c) {
+        return archivo(c).getString("falla", "");
+    }
+
+    static void guardarFalla(Context c, String texto) {
+        archivo(c).edit().putString("falla", texto).commit();
+    }
+
     // ---- cómo va el último toque: "paso\nmood\ntexto"
 
     static void estado(Context c, String paso, String mood, String texto) {

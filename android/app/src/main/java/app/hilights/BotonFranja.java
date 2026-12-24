@@ -33,6 +33,9 @@ public class BotonFranja extends TileService {
         Tile t = getQsTile();
         if (t == null) return;
         t.setState(Tile.STATE_INACTIVE);  // no es prendido o apagado: solo abre
+        String abajo = Datos.falla(this).isEmpty() ? null : "Falló el último";
+        if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(abajo);
+        else t.setLabel(abajo == null ? getString(R.string.moods) : abajo);
         t.updateTile();
     }
 

@@ -1,7 +1,6 @@
 package app.hilights;
 
 import android.app.Activity;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -15,10 +14,13 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-/** La franja que abre el botón «Moods»: los círculos de colores, contra el borde elegido. Un toque aplica y se cierra. */
-public class Franja extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
+/**
+ * La franja que abre el botón «Moods»: los círculos de colores, contra el borde elegido.
+ * Un toque lo pide y, cuando el humo la llenó, se cierra: siempre tarda lo mismo. El mood se aplica aparte (AplicarMood).
+ */
+public class Franja extends Activity {
     private TextView aviso;
-    private String pedido;
+    private final Runnable cerrar = this::finish;
     private FondoHumo humo;
     private ImageView conAro;  // el círculo que se tocó
     private Datos.Mood suyo;
@@ -54,6 +56,8 @@ public class Franja extends Activity implements SharedPreferences.OnSharedPrefer
         todo.setBackground(humo);
         todo.setPadding(margen[0], margen[1], margen[2], margen[3]);
         List<Datos.Mood> moods = moods();
+        String falla = Datos.falla(this);  // la de la última vez: se muestra al abrir y ya está
+        Datos.guardarFalla(this, "");
         LinearLayout lista = findViewById(R.id.lista);
         for (Datos.Mood m : moods) {
             View uno = getLayoutInflater().inflate(R.layout.franja_mood, lista, false);
@@ -62,8 +66,7 @@ public class Franja extends Activity implements SharedPreferences.OnSharedPrefer
             ((TextView) uno.findViewById(R.id.nombre)).setText(m.nombre);
             uno.setContentDescription("Aplicar " + m.nombre);
             uno.setOnClickListener(x -> {
-                pedido = m.nombre;
-                aviso.setText("Aplicando " + m.nombre + "…");
+                if (!falla.isEmpty()) aviso.setVisibility(View.INVISIBLE);  // era del anterior; el lugar queda
                 if (conAro != null) conAro.setImageBitmap(Dibujo.circulo(this, suyo.colores, 52, false));
                 conAro = circulo;
                 suyo = m;
@@ -74,36 +77,17 @@ public class Franja extends Activity implements SharedPreferences.OnSharedPrefer
                 humo.salir(Humo.colores(m.colores), suya[0] - base[0] + circulo.getWidth() / 2f, suya[1] - base[1] + circulo.getHeight() / 2f);
                 WidgetMoods.humo(this, Humo.colores(m.colores), m.nombre);
                 AplicarMood.pedir(this, m.nombre);
+                todo.removeCallbacks(cerrar);  // otro toque: el tiempo arranca de nuevo
+                todo.postDelayed(cerrar, Humo.DURA);
             });
             lista.addView(uno);
         }
-        aviso.setText(moods.isEmpty() ? "Abrí Hi-lights una vez para cargar tus moods." : "Moods");
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        Datos.archivo(this).registerOnSharedPreferenceChangeListener(this);
+        aviso.setText(moods.isEmpty() ? "Abrí Hi-lights una vez para cargar tus moods." : falla.isEmpty() ? "Moods" : falla);
     }
 
     @Override
     protected void onStop() {
-        Datos.archivo(this).unregisterOnSharedPreferenceChangeListener(this);
         super.onStop();
         finish();
-    }
-
-    @Override
-    public void onSharedPreferenceChanged(SharedPreferences p, String clave) {
-        if (!Datos.ESTADO.equals(clave)) return;
-        String[] e = Datos.estado(this);
-        if (e == null || !e[1].equals(pedido)) return;
-        if (e[0].equals(Datos.LISTO)) {
-            aviso.setText("Listo");
-            aviso.postDelayed(this::finish, Math.max(500, Humo.DURA + 600 - humo.hace()));  // que se vea el humo
-        } else if (e[0].equals(Datos.FALLO)) {
-            aviso.setText(e[2]);
-            humo.irse();
-        }
     }
 }

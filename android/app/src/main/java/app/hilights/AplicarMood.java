@@ -15,6 +15,7 @@ public class AplicarMood extends JobService {
 
     static void pedir(Context c, String mood) {
         Datos.estado(c, Datos.APLICANDO, mood, "");
+        Datos.guardarFalla(c, "");
         WidgetMoods.dibujarTodos(c);
         PersistableBundle datos = new PersistableBundle();
         datos.putString("mood", mood);
@@ -29,10 +30,16 @@ public class AplicarMood extends JobService {
             r = agenda.schedule(new JobInfo.Builder(TAREA, yo).setExtras(datos).setOverrideDeadline(0).build());
         }
         if (r != JobScheduler.RESULT_SUCCESS) {
-            Datos.estado(c, Datos.FALLO, mood, "Android no dejó aplicarlo. Probá de nuevo.");
-            WidgetMoods.humo(c, new int[0], "");
+            fallo(c, mood, "Android no dejó aplicarlo. Probá de nuevo.");
             WidgetMoods.dibujarTodos(c);
         }
+    }
+
+    /** La barra ya se cerró: el aviso va al widget, debajo del botón «Moods» y a la barra cuando se vuelva a abrir. */
+    static void fallo(Context c, String mood, String texto) {
+        Datos.estado(c, Datos.FALLO, mood, texto);
+        Datos.guardarFalla(c, texto.startsWith("Falló: ") ? mood + " falló: " + texto.substring(7) : mood + ": " + texto);
+        WidgetMoods.humo(c, new int[0], "");
     }
 
     @Override
@@ -47,8 +54,8 @@ public class AplicarMood extends JobService {
                 falla = "No se pudo aplicar";
             }
             if (vigente(mood)) {
-                Datos.estado(this, falla.isEmpty() ? Datos.LISTO : Datos.FALLO, mood, falla);
-                if (!falla.isEmpty()) WidgetMoods.humo(this, new int[0], "");
+                if (falla.isEmpty()) Datos.estado(this, Datos.LISTO, mood, "");
+                else fallo(this, mood, falla);
                 WidgetMoods.dibujarTodos(this);
                 try {
                     Thread.sleep(falla.isEmpty() ? 2000 : 5000);  // que se llegue a leer

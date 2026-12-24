@@ -281,14 +281,38 @@ public class MoodsTest {
         TextView aviso = a.findViewById(R.id.aviso);
         foto(((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0), 380, -600, "franja");
         lista.getChildAt(1).performClick();
-        assertEquals("Aplicando Lectura…", aviso.getText().toString());
         assertEquals("Lectura", c.getSystemService(JobScheduler.class).getAllPendingJobs().get(0).getExtras().getString("mood"));
-        Datos.estado(c, Datos.FALLO, "Lectura", "Falló: Balcón (no responde)");
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertEquals("Falló: Balcón (no responde)", aviso.getText().toString());
-        Datos.estado(c, Datos.LISTO, "Lectura", "");
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3));  // se queda un momento para que se vea el humo
+        assertEquals("Moods", aviso.getText().toString());
+        // Tarda siempre lo mismo, sin esperar a las luces; otro toque arranca de nuevo
+        org.robolectric.shadows.ShadowLooper reloj = Shadows.shadowOf(android.os.Looper.getMainLooper());
+        reloj.idleFor(java.time.Duration.ofMillis(1000));
+        lista.getChildAt(0).performClick();
+        reloj.idleFor(java.time.Duration.ofMillis(Humo.DURA - 100));
+        assertFalse(a.isFinishing());
+        reloj.idleFor(java.time.Duration.ofMillis(100));
         assertTrue(a.isFinishing());
+        assertEquals(Datos.APLICANDO, Datos.estado(c)[0]);
+        assertEquals("Noche", c.getSystemService(JobScheduler.class).getAllPendingJobs().get(0).getExtras().getString("mood"));
+    }
+
+    @Test
+    public void siFallaLoAvisanElBotonYLaBarraAlAbrirla() {
+        BotonFranja b = Robolectric.buildService(BotonFranja.class).create().get();
+        b.onStartListening();
+        assertNull(b.getQsTile().getSubtitle());
+        AplicarMood.fallo(c, "Lectura", "Falló: Balcón (no responde)");
+        b.onStartListening();
+        assertEquals("Falló el último", b.getQsTile().getSubtitle().toString());
+        Franja a = Robolectric.buildActivity(Franja.class).setup().get();
+        TextView aviso = a.findViewById(R.id.aviso);
+        assertEquals("Lectura falló: Balcón (no responde)", aviso.getText().toString());
+        ((LinearLayout) a.findViewById(R.id.lista)).getChildAt(0).performClick();
+        assertEquals(View.INVISIBLE, aviso.getVisibility());
+        b.onStartListening();
+        assertNull(b.getQsTile().getSubtitle());  // ya se vio
+        AplicarMood.fallo(c, "Lectura", "No se pudo aplicar");
+        AplicarMood.pedir(c, "Cine");
+        assertEquals("", Datos.falla(c));  // un pedido nuevo la borra
     }
 
     @Test
@@ -336,12 +360,12 @@ public class MoodsTest {
         int[] t = Humo.tamano(360, 120);
         int todo = t[0] * t[1], anterior = todo + 1;
         for (int ms : new int[]{0, 400, 750, 1100, Humo.DURA}) {
-            int faltan = transparentes(Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, ms, null));
+            int faltan = transparentes(Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, ms, null, 0));
             assertTrue(ms + ": " + faltan, faltan < anterior);
             anterior = faltan;
         }
         assertEquals(0, anterior);
-        Bitmap b = Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, 400, null);
+        Bitmap b = Humo.cuadro(t[0], t[1], colores, 0, .15f, .5f, 400, null, 0);
         assertTrue(b.getPixel((int) (t[0] * .15f), t[1] / 2) >>> 24 > 200);  // ya salió del círculo
         assertEquals(0, b.getPixel(t[0] - 1, t[1] / 2) >>> 24);  // y del otro lado todavía no llegó
         assertEquals(0, Humo.colores(new int[]{0xFF4A4A4F}).length);  // todo apagado: sin humo
