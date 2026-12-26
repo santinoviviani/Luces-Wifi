@@ -6,6 +6,7 @@ Se escribe recién al agregar, renombrar o quitar una luz desde la pantalla. Cad
   tipo        "magic" o "tuya"
   ip, mac     Magic Home. Con "config": la IP está en config_local.json
   en_devices, version, blanco, planes   Tuya: su nombre en devices.json (ahí está la clave) y qué puede hacer
+  propia      Tuya agregada desde la app: su clave está en luces_tuya.json (ver luces_tuya.py)
   quitada     no se muestra, pero se puede volver a agregar
 "renombres" es la historia de los cambios de nombre: el vínculo la pasa al otro equipo, así los
 moods y los horarios siguen encontrando la misma luz. Cada cambio dice de qué ficha es ("luz") y cuándo
@@ -40,7 +41,7 @@ def hay(carpeta):
 def _valida(f):
     return (isinstance(f, dict) and all(isinstance(f.get(k), str) and f[k] for k in ("id", "nombre"))
             and (f.get("tipo") == "magic" and (f.get("config") is True or isinstance(f.get("ip"), str))
-                 or f.get("tipo") == "tuya" and isinstance(f.get("en_devices"), str)))
+                 or f.get("tipo") == "tuya" and (f.get("propia") is True or isinstance(f.get("en_devices"), str))))
 
 
 def leer(archivo):
@@ -73,11 +74,16 @@ def nombre_final(ficha, renombres):
 
 
 def escribir(archivo, datos):
+    guardar_json(archivo, {"version": VERSION, **datos})
+
+
+def guardar_json(archivo, datos):
+    """De una sola vez: nunca queda a medias."""
     os.makedirs(os.path.dirname(archivo), exist_ok=True)
     fd, temporal = tempfile.mkstemp(dir=os.path.dirname(archivo), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"version": VERSION, **datos}, f, ensure_ascii=False, indent=2)
+            json.dump(datos, f, ensure_ascii=False, indent=2)
         os.replace(temporal, archivo)
     except BaseException:
         try:

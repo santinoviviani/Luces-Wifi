@@ -141,7 +141,7 @@ def _valido(datos):
         return None
     a = datos["archivos"]
     formas = {"devices.json": list, "config_local.json": dict, "moods.json": dict, "grupos.json": dict, "tuya_nube.json": dict,
-              "vinculo.json": dict, "luces.json": dict}
+              "vinculo.json": dict, "luces.json": dict, "luces_tuya.json": dict}
     if not {"devices.json", "luces.json"} & set(a) or any(k not in formas or not isinstance(v, formas[k]) for k, v in a.items()):
         return None
     return a

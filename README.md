@@ -3,8 +3,8 @@
 ### Probala: [Windows (.exe)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.exe) · [Android (.apk)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.apk)
 
 Es un solo archivo: se baja y se abre, sin instalar nada más. Arranca con luces simuladas; para usar
-las tuyas, tocá «Usar las mías»: las Magic Home se buscan solas en la WiFi; las de SmartLife todavía
-piden [cargar sus claves](#instalación-en-la-compu). Windows y Android avisan que es de
+las tuyas, tocá «Usar las mías»: las Magic Home se buscan solas en la WiFi, y para las de
+SmartLife hay una guía paso a paso adentro de la app. Windows y Android avisan que es de
 origen desconocido: en Windows, «Más información» y «Ejecutar de todas formas»; en Android,
 permitir instalar desde el navegador. Hace falta Windows con Edge, o Android 8 o más de 64 bits.
 
@@ -36,9 +36,9 @@ los dibujos reales de la app.*
 
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas, y el
 comedero de la mascota.
-**Anda en Windows y en Android**, sin anuncios ni cuentas propias. Prender, apagar y
-cambiar colores va por la red local, directo a cada luz; fuera de casa, las Tuya van por su nube. Los horarios de las luces
-Tuya y el comedero son la excepción: van por la nube de Tuya.
+Anda en Windows y en Android, sin anuncios ni cuentas propias. En casa, prender, apagar y
+cambiar colores va por la red local, directo a cada luz. Los horarios de las Tuya y el comedero
+van por la nube de Tuya, y fuera de casa también las luces Tuya.
 
 ## Por qué existe
 
@@ -80,14 +80,15 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 | Moods sin abrir la app | No | Widget y botón en los ajustes rápidos (la barra aparece arriba, abajo o a los costados) |
 | «Solo esta vez» vuelve con la app cerrada | No: avisa al abrirla | Sí |
 
-Los dos guardan sus propios moods, grupos y programaciones: no se sincronizan.
+Vinculados, los dos tienen los mismos moods, grupos, horarios de varias luces y orden. Sin
+vincular, cada uno guarda los suyos.
 
 ## Requisitos
 
-- **Para la compu**: Windows con Microsoft Edge (probado en Windows 10) y Python 3
-  (probado con 3.15).
-- **Para el celular**: Android 8 o más, de 64 bits. Hace falta la compu para armar la
-  app y pasarle las luces la primera vez; después anda sola.
+- **Para la compu**: Windows con Microsoft Edge (probado en Windows 10). Python 3 (probado
+  con 3.15) solo para correrla desde el código; el `.exe` no lo necesita.
+- **Para el celular**: Android 8 o más, de 64 bits. Las luces se agregan desde el celular o
+  se pasan desde la compu.
 - Las luces y el equipo desde donde se manejan, en la misma red WiFi. Con las claves de la nube
   (paso 4), las Tuya también se manejan desde afuera.
 
@@ -100,6 +101,9 @@ pip install flask tinytuya flux_led
 `flask` es para el servidor local, `tinytuya` para las luces Tuya y `flux_led` para la
 Magic Home. Para pasar las luces al celular hace falta además `segno` (dibuja el QR).
 
+Lo más simple es agregar las luces desde la app: el «+» al lado de «Luces», y «Buscar Magic Home» o
+«Agregar de SmartLife», que guía paso a paso. Los puntos 1 a 4 son la forma a mano; con la guía no hacen falta.
+
 ### 1. Claves locales de las luces Tuya
 
 Las luces Tuya solo aceptan órdenes locales con su clave (`local_key`). Se consigue
@@ -108,12 +112,12 @@ esta es la idea general:
 
 1. Crear una cuenta en la plataforma de desarrolladores de Tuya (iot.tuya.com) y un
    proyecto de nube. Al crearlo, elegir el centro de datos de tu región (para
-   Argentina: **Western America**).
+   Argentina, desde fines de 2025, **Eastern America**; antes era **Western America**).
 2. Autorizar en el proyecto los servicios de API **IoT Core** y
    **Authorization Token Management**.
 3. Vincular la cuenta de la app SmartLife al proyecto (escaneando el QR desde la app).
 4. Correr el asistente en la carpeta del proyecto y pegar lo que pide: Access ID,
-   Access Secret y región (para Western America, `us`):
+   Access Secret y región (`us` para Western America, `us-e` para Eastern America):
 
    ```powershell
    python -m tinytuya wizard
@@ -183,9 +187,9 @@ todo lo demás anda igual.
 Las Magic Home con color se agregan desde la app: el «+» al lado de «Luces» las busca en la WiFi. Ahí
 también se cambia el nombre de cualquier luz o se quita. La lista queda en `luces.json` (no se sube).
 
-Las Tuya, por ahora, no: las que usa la app están en `_lista_de_antes`, al final de `luces_lib.py`. Cada
-una lleva el nombre que se ve, el `name` de `devices.json`, la versión de protocolo (3.3 o 3.4) y si
-tiene modo blanco y planes. Con otras luces hay que cambiar esa lista antes de tocar nada en la app.
+Las de SmartLife con color también: la app trae las de la cuenta (y las que te compartieron), detecta qué
+puede hacer cada una y guarda sus claves en `luces_tuya.json` (no se sube). Las que no aparecen en la WiFi
+se manejan por internet.
 
 Una luz que otra persona te compartió en SmartLife no aparece en el asistente de tinytuya.
 `python tools/agregar_living.py "Nombre en SmartLife"` la busca y la suma a `devices.json`.
@@ -280,6 +284,7 @@ los moods y las programaciones del celular.
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
 - `grupos.py`, `moods.py`, `orden.py`: grupos, moods y en qué orden se ven.
+- `luces_tuya.py`: la búsqueda de las luces de SmartLife para la guía.
 - `lista_luces.py`: qué luces hay, y la búsqueda de las Magic Home.
 - `vinculo.py`: mantiene todo eso igual en la compu y el celular, cifrado en una nota de GitHub.
 - `avisos.py`: en la misma WiFi, le avisa al otro equipo en el momento que algo cambió.

@@ -12,6 +12,7 @@ ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
 # Datos de esta casa que no van al repo (está en el .gitignore). Modelo: config_local.example.json
 ARCHIVO_CONFIG = os.path.join(CARPETA, "config_local.json")
 ARCHIVO_LUCES = lista_luces.ruta(CARPETA)
+ARCHIVO_TUYA = os.path.join(CARPETA, "luces_tuya.json")  # las claves de las agregadas desde la app
 
 CLAVES_TUYA = ("20", "21", "22", "23", "24")
 
@@ -380,13 +381,18 @@ class LuzTuya:
     horarios_nube = True
     pausa_en_luz = True  # nada de la pausa de la Magic Home (pausados.py) se les aplica
 
-    def __init__(self, nombre, nombre_json, version, blanco=False, planes=False):
+    def __init__(self, nombre, nombre_json, version, blanco=False, planes=False, propia=None):
+        """propia: sus datos en luces_tuya.json, si se agregó desde la app (si no, están en devices.json)."""
         self.nombre = nombre
         # planes: tiene planes de sueño y despertar (sleep_mode y wakeup_mode, por la nube)
         self.planes_nube = planes
         self.blanco = blanco  # True si además de color tiene modo blanco
-        with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
-            d = next(x for x in json.load(f) if x["name"] == nombre_json)
+        if propia is None:
+            with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
+                d = next(x for x in json.load(f) if x["name"] == nombre_json)
+        else:
+            d = propia
+        self.solo_nube = propia is not None and not d["ip"]  # no se la encontró en la wifi
         self.version = version or float(d["version"])  # None: la que anotó agregar_living.py
         self.datos = (d["id"], d["ip"], d["key"])
         # Fuera de casa va por la nube, con los mismos números (dps) que usa por la wifi
@@ -438,7 +444,7 @@ class LuzTuya:
     def _hacer(self, por_wifi, por_nube):
         """Por la wifi de casa y, si no se llega, por la nube de Tuya. En la red de casa, si la
         nube tampoco puede, insiste por la wifi. Las órdenes se pueden repetir sin problema."""
-        cerca = misma_red(self.datos[1])
+        cerca = not self.solo_nube and misma_red(self.datos[1])
         if cerca and time.monotonic() >= self._por_nube_hasta:
             try:
                 resp = por_wifi(self._nuevo(connection_timeout=3, connection_retry_limit=1))
@@ -627,6 +633,17 @@ class LuzTuya:
 
         self._hacer(poner, lambda: self._mandar_nube({"20": True, "21": "white", "23": porcentaje * 10}))
 
+    def contesta(self):
+        """¿Se la puede manejar por la wifi? Solo le pregunta cómo está."""
+        for _ in range(3):
+            try:
+                if "20" in (self._nuevo(connection_timeout=3, connection_retry_limit=1).status().get("dps") or {}):
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.5)
+        return False
+
     def leer_estado(self):
         resp = self._intentar(lambda dev: dev.status())
         dps = resp.get("dps", {})
@@ -643,7 +660,7 @@ class LuzTuya:
 
     def leer_cerca(self):
         """Los controles con un solo intento por la wifi de casa; si no se llega, None. Nunca usa la nube."""
-        if not misma_red(self.datos[1]) or time.monotonic() < self._por_nube_hasta:
+        if self.solo_nube or not misma_red(self.datos[1]) or time.monotonic() < self._por_nube_hasta:
             return None
         resp = self._nuevo(connection_timeout=3, connection_retry_limit=1).status()
         return self._controles(resp["dps"]) if isinstance(resp, dict) and "dps" in resp else None
@@ -769,8 +786,12 @@ def _armar(f):
         luz = LuzMagic(f["nombre"], *(leer_config("magic_ip") if f.get("config") else (f["ip"],)))
     else:
         try:
-            luz = LuzTuya(f["nombre"], f["en_devices"], f.get("version"), blanco=bool(f.get("blanco")), planes=bool(f.get("planes")))
-        except (OSError, StopIteration):
+            propia = None
+            if f.get("propia"):
+                import luces_tuya
+                propia = luces_tuya.leer(ARCHIVO_TUYA)[f["id"]]
+            luz = LuzTuya(f["nombre"], f.get("en_devices"), f.get("version"), propia=propia, blanco=bool(f.get("blanco")), planes=bool(f.get("planes")))
+        except (OSError, StopIteration, KeyError, lista_luces.ListaIlegible):
             return None
     luz.ficha = f["id"]
     return luz

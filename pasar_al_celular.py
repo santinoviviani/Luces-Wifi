@@ -70,6 +70,11 @@ def juntar():
     lista["luces"] = [f for f in lista["luces"] if not f.get("quitada")]
     datos = {"luces.json": {"version": 1, **lista}, "devices.json": [{k: d[k] for k in ("name", "id", "ip", "key", "version") if k in d or k != "version"}
                               for d in leer_json(luces_lib.ARCHIVO_DEVICES) or [] if d.get("id") in usados]}
+    import luces_tuya
+    propias = luces_tuya.leer(luces_lib.ARCHIVO_TUYA)
+    propias = {f["id"]: propias[f["id"]] for f in lista["luces"] if f.get("propia") and f["id"] in propias}
+    if propias:
+        datos["luces_tuya.json"] = {"version": 1, "luces": propias}
     ip = luces_lib.leer_config("magic_ip")[0]
     if ip and any(f.get("config") for f in lista["luces"]):
         datos["config_local.json"] = {"magic_ip": ip}
@@ -156,6 +161,7 @@ def main():
         srv, qr = servidor(cifrado, clave, mi_ip())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("Para pasar: " + ", ".join({"luces.json": "la lista de luces", "devices.json": f"{len(datos['devices.json'])} luces Tuya", "config_local.json": "la Magic Home",
+                                      "luces_tuya.json": "las luces de SmartLife agregadas desde la app",
                                       "moods.json": "los moods", "grupos.json": "los grupos",
                                       "tuya_nube.json": "las claves de la nube", "vinculo.json": "el vínculo"}[k] for k in datos) + ".")
     print("Se abrió un QR en el navegador. Escanealo con el celular, en la misma wifi.")

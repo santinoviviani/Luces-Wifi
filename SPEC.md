@@ -183,6 +183,15 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Guía para agregar las luces de SmartLife (0.30; probada por Tino en el celular el 26/12/2026)
+- «+», «Agregar de SmartLife»: siete pantallas (qué hace falta, cuenta, proyecto, servicios, vincular, claves, elegir). En la compu cada una abre la página de Tuya; en el celular dice la dirección, porque hay que escanear un código con ese mismo celular.
+- Usa el camino oficial, la cuenta de desarrollador de Tuya. No se usa el QR de Home Assistant: es el identificador de otra app.
+- La región no se pregunta: se prueban todos los centros de datos (Tuya cambió el de Argentina a Eastern America el 25/11/2025). Si algo falta, la guía vuelve al paso que hay que revisar, y las claves no se pegan de nuevo.
+- Las claves se guardan en tuya_nube.json recién cuando encuentran aparatos. Si ya había otras, antes se copian al lado. Si ya están, el botón va directo a las luces.
+- De cada luz mira si tiene color, blanco con temperatura y planes. Las que son solo blancas se muestran pero no se agregan. También trae las compartidas.
+- La clave de cada una va en luces_tuya.json (`luces_tuya.py`); devices.json no se toca. Si no contesta por la wifi, o es de los modelos viejos, se maneja por la nube. Buscar de nuevo corrige la IP y la clave.
+- Todo es de lectura: agregar no prende ni cambia ninguna luz.
+
 ### Mis luces (0.29; probado con Magic Home falsas)
 - La lista de luces está en luces.json (`lista_luces.py`). Mientras no se cambie nada desde la pantalla, vale la de siempre (`_lista_de_antes` en luces_lib.py) y no se escribe nada.
 - «+» al lado de «Luces»: buscar las Magic Home en la wifi (solo las que manejan colores), hacer parpadear una para reconocerla (cambia un momento y vuelve a como estaba), agregarla con un nombre, renombrar cualquiera y quitarla. Una quitada se puede volver a agregar.
@@ -202,6 +211,12 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - En la misma wifi, además, se avisan en el momento (`avisos.py`): un paquete UDP al puerto 48771, firmado con una clave que sale de la del vínculo, que solo dice «cambió una luz» o «hay algo nuevo en GitHub». Solo se escucha estando vinculado. Si se pierde, queda lo de arriba.
 - El mood resaltado se deduce de las luces cuando cambian desde otro lado (o al abrir la app): el que coincide con cómo están, con un margen por el redondeo. Al tocar una luz en la misma pantalla se suelta, como siempre.
 - Lo apagado «solo esta vez» y los horarios pausados de la Magic Home siguen siendo de cada equipo.
+
+### Movimiento (0.30; probado por Tino en el celular el 26/12/2026)
+- Al ordenar, las tarjetas y los moods van a su lugar con un resorte (`--resorte` del CSS). También si el orden lo cambió el otro equipo.
+- Brillo: pasado el 1 o el 100 la tarjeta se estira un poco y vuelve al soltar; el número grande gira por cifras. Lo que se manda a la luz no cambia.
+- Avisos flotantes: una línea muestra cuánto les queda; se descartan arrastrándolos y mientras se los agarra esperan. No agregan un «Deshacer»: sigue siendo la flechita.
+- Sin librerías. Con «menos movimiento» en el sistema, nada de esto se anima.
 
 ### Orden, red e instaladores (0.26; probado con luces simuladas)
 - Mantener apretada una luz, el comedero o un mood lo levanta; arrastrando se acomoda. Si se suelta sin mover, abre lo de siempre (editar el mood, las comidas). El orden de las tarjetas va en orden.json; el de los moods, en su lista.

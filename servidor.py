@@ -6,7 +6,7 @@ Para ver el diseño con luces simuladas: python servidor.py --demo
 En Android corre este mismo servidor adentro del celular, también en 127.0.0.1: lo arranca
 android/app/src/main/python/arranque.py.
 """
-import argparse, copy, datetime, os, re, secrets, sys, tempfile, threading, time, webbrowser
+import argparse, copy, datetime, json, os, re, secrets, sys, tempfile, threading, time, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask, jsonify, request
@@ -2995,7 +2995,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         fichas = luces_lib.leer_lista()["luces"]
         nombres_f = {f["nombre"] for f in fichas if not f.get("quitada")}
         mencionadas = dict.fromkeys(n for x in (*moods.lista, *grupos.lista) for n in x["luces"])
-        return {"ejemplo": False, "cambiable": True, "sugeridos": [n for n in mencionadas if n not in nombres_f][:6],
+        import nube_tuya
+        return {"ejemplo": False, "cambiable": True, "celular": EN_CELULAR, "tuya": os.path.isfile(nube_tuya.ruta_claves()), "sugeridos": [n for n in mencionadas if n not in nombres_f][:6],
                 "luces": [{"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"], "quitada": bool(f.get("quitada"))} for f in fichas]}
 
     @app.get("/api/mis-luces")
@@ -3010,7 +3011,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         datos = request.get_json(silent=True) or {}
         if puerta is None or not puerta.cambiable or demo != (que == "propias"):
             return error("Con las luces de ejemplo no se puede.", 400)
-        if que not in ("propias", "ejemplo", "buscar", "probar", "agregar", "renombrar", "quitar"):
+        if que not in ACCIONES_LISTA:
             return error("Orden desconocida", 404)
         if not CANDADO_LISTA.acquire(blocking=False):
             return error("Esperá a que termine lo anterior.", 409)
@@ -3145,7 +3146,128 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         puerta.rehacer()
         return jsonify(ok=True)
 
-    ACCIONES_LISTA = {"propias": ml_propias, "ejemplo": ml_ejemplo, "buscar": ml_buscar, "probar": ml_probar,
+    # ---------- las de SmartLife (luces_tuya.py) ----------
+    PENDIENTES = {}  # las claves que se escribieron en la guía, hasta que sirvan: así no hay que pegarlas de nuevo
+    HALLADAS_TUYA = {}  # clave al azar → lo que se sabe de esa luz. Ni su clave, ni su ID, ni su IP van a la pantalla
+    PAGINAS_TUYA = {"cuenta": "https://platform.tuya.com/", "proyectos": "https://platform.tuya.com/cloud/"}
+
+    def ml_abrir(datos):
+        if EN_CELULAR or datos.get("pagina") not in PAGINAS_TUYA:
+            return error("Esa página no se puede abrir desde acá.", 400)
+        webbrowser.open(PAGINAS_TUYA[datos["pagina"]])
+        return jsonify(ok=True)
+
+    def ids_tuya(fichas):
+        """{ID de Tuya: ficha} de las que ya están en la lista."""
+        import luces_tuya
+        propias, ids = luces_tuya.leer(luces_lib.ARCHIVO_TUYA), {}
+        por_nombre = {}
+        if any(f.get("en_devices") for f in fichas):
+            try:
+                with open(luces_lib.ARCHIVO_DEVICES, encoding="utf-8") as a:
+                    por_nombre = {d.get("name"): d.get("id") for d in json.load(a)}
+            except (OSError, ValueError):
+                pass
+        for f in fichas:
+            if f["tipo"] == "tuya":
+                ids[propias.get(f["id"], {}).get("id") if f.get("propia") else por_nombre.get(f["en_devices"])] = f
+        ids.pop(None, None)
+        return ids
+
+    def ml_tuya(datos):
+        """Prueba las claves (las que llegan, las que quedaron de recién o las guardadas) y trae las luces."""
+        import luces_tuya
+        import nube_tuya
+        from horarios_tuya import ErrorNube
+        nuevas = [str(datos.get(k) or "").strip() for k in ("access_id", "access_secret")]
+        if any(nuevas) and not all(re.fullmatch(r"[A-Za-z0-9]{8,64}", x) for x in nuevas):
+            return jsonify(falla="Esas claves no están completas: copiá las dos enteras, sin espacios.", paso="claves")
+        if all(nuevas):
+            PENDIENTES["claves"] = nuevas
+        try:
+            if PENDIENTES:
+                claves, lista = luces_tuya.probar_claves(*PENDIENTES["claves"])
+            else:
+                claves = nube_tuya.leer_claves()
+                lista = luces_tuya.aparatos(claves)
+                if not lista:
+                    raise ErrorNube("Las claves andan, pero el proyecto no tiene ningún aparato.", "vacia")
+            halladas = luces_tuya.luces(claves, lista)
+        except ErrorNube as e:
+            texto, paso = {
+                "config": ("Tuya no aceptó las claves. Copialas de nuevo, enteras.", "claves"),
+                "permisos": ("Las claves están bien, pero al proyecto le falta un servicio.", "servicios"),
+                "vacia": ("Las claves están bien, pero el proyecto todavía no ve tus luces: falta vincular la cuenta de SmartLife, "
+                          "o el proyecto quedó en un centro de datos que no es el de tu cuenta.", "vincular"),
+                "conexion": ("No hay conexión con la nube de Tuya. Fijate que haya internet y probá de nuevo.", ""),
+            }.get(e.tipo, (str(e), ""))
+            return jsonify(falla=texto, paso=paso)
+        if PENDIENTES:
+            nube_tuya.guardar_claves(claves)
+            PENDIENTES.clear()
+        fichas = luces_lib.leer_lista()["luces"]
+        ids, propias, cambio = ids_tuya(fichas), luces_tuya.leer(luces_lib.ARCHIVO_TUYA), False
+        HALLADAS_TUYA.clear()
+        salida = []
+        for h in halladas:
+            ficha, clave = ids.get(h["id"]), secrets.token_hex(6)
+            HALLADAS_TUYA[clave] = h
+            if ficha is not None and ficha.get("propia"):  # si cambió de dirección o de clave, se pone al día
+                vieja = propias[ficha["id"]]
+                nueva = {**vieja, **({"key": h["key"]} if h["key"] else {}), **({"ip": h["ip"], "version": h["version"]} if h["ip"] else {})}
+                if nueva != vieja:
+                    propias[ficha["id"]], cambio = nueva, True
+            salida.append({"clave": clave, "nombre": ficha["nombre"] if ficha else h["nombre"], "color": h["color"], "blanco": h["blanco"],
+                           "planes": h["planes"], "cerca": bool(h["ip"]), "ya": ficha is not None and not ficha.get("quitada")})
+        if cambio:
+            luces_tuya.guardar(luces_lib.ARCHIVO_TUYA, propias)
+            for luz in LUCES:
+                p = propias.get(getattr(luz, "ficha", None))
+                if p:
+                    luz.datos, luz.version, luz.solo_nube = (p["id"], p["ip"], p["key"]), float(p["version"]), not p["ip"]
+        return jsonify(luces=salida, otros=len(lista) - len(halladas))
+
+    def ml_agregar_tuya(datos):
+        import luces_tuya
+        pedidas = datos.get("luces")
+        if not isinstance(pedidas, list) or not pedidas or not all(isinstance(p, dict) for p in pedidas):
+            raise ValueError("Elegí al menos una luz.")
+        lista = luces_lib.leer_lista()
+        fichas, propias = lista["luces"], luces_tuya.leer(luces_lib.ARCHIVO_TUYA)
+        ids = ids_tuya(fichas)
+        for p in pedidas:
+            h = HALLADAS_TUYA.get(p.get("clave"))
+            if h is None:
+                raise ValueError("Buscá las luces de nuevo.")
+            if not h["color"]:
+                raise ValueError(f"«{h['nombre']}» no maneja colores: por ahora la app solo usa las que sí.")
+            ficha = ids.get(h["id"])
+            if ficha is not None and not ficha.get("quitada"):
+                raise ValueError(f"Ya está: es «{ficha['nombre']}».")
+            nombre = lista_luces.revisar_nombre(p.get("nombre"), fichas, ficha and ficha["id"])
+            if ficha is not None:  # una que se había quitado: vuelve con lo que tenía
+                ficha.pop("quitada")
+                if nombre != ficha["nombre"]:
+                    cambio = lista_luces.nuevo_renombre(ficha, nombre)
+                    renombrar_en_todo(ficha["nombre"], nombre)
+                    lista["renombres"].append(cambio)
+                    ficha["nombre"] = nombre
+            else:
+                ficha = {"id": lista_luces.nuevo_id(), "nombre": nombre, "tipo": "tuya", "propia": True, "blanco": h["blanco"], "planes": h["planes"]}
+                fichas.append(ficha)
+                ids[h["id"]] = ficha
+            if ficha.get("propia"):
+                d = {k: h[k] for k in ("id", "key", "ip", "version")}
+                if d["ip"] and not luces_lib.LuzTuya(nombre, None, None, propia=d).contesta():
+                    d["ip"] = ""  # se la escucha, pero no contesta con esa clave: por la nube
+                propias[ficha["id"]] = d
+        # Primero las claves: una ficha sin la suya no se podría mostrar
+        luces_tuya.guardar(luces_lib.ARCHIVO_TUYA, propias)
+        lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        puerta.rehacer()
+        return jsonify(ok=True)
+
+    ACCIONES_LISTA = {"tuya": ml_tuya, "agregar-tuya": ml_agregar_tuya, "abrir": ml_abrir, "propias": ml_propias, "ejemplo": ml_ejemplo, "buscar": ml_buscar, "probar": ml_probar,
                          "agregar": ml_agregar, "renombrar": ml_renombrar, "quitar": ml_quitar}
 
     # ---------- deshacer ----------

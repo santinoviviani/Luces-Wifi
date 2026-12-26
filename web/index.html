@@ -332,12 +332,29 @@
   <dialog id="dialogo-mis-luces" class="dialogo" aria-labelledby="mis-luces-titulo">
     <h3 id="mis-luces-titulo">Mis luces</h3>
     <div id="mis-luces-lista" class="mis-luces"></div>
-    <button type="button" id="mis-luces-buscar" class="boton principal">Buscar Magic Home en la wifi</button>
+    <div class="sumar-luces">
+      <button type="button" id="mis-luces-buscar" class="boton principal">Buscar Magic Home</button>
+      <button type="button" id="mis-luces-tuya" class="boton principal">Agregar de SmartLife</button>
+    </div>
     <div id="mis-luces-halladas" class="mis-luces"></div>
     <p id="mis-luces-nota" class="tenue" role="status"></p>
     <p id="mis-luces-vinculo" class="tenue"></p>
     <p id="mis-luces-error" class="error" role="alert"></p>
     <div class="botones"><span class="espacio"></span><button type="button" id="mis-luces-cerrar" class="boton">Cerrar</button></div>
+  </dialog>
+
+  <!-- Guía para agregar las luces de SmartLife (luces_tuya.py) -->
+  <dialog id="dialogo-tuya" class="dialogo" aria-labelledby="tuya-titulo">
+    <div id="tuya-puntos" class="tuya-puntos" aria-hidden="true"></div>
+    <h3 id="tuya-titulo"></h3>
+    <div id="tuya-cuerpo" class="tuya-cuerpo"></div>
+    <p id="tuya-nota" class="tenue" role="status"></p>
+    <p id="tuya-error" class="error" role="alert"></p>
+    <div class="botones">
+      <button type="button" id="tuya-cerrar" class="boton">Cerrar</button><span class="espacio"></span>
+      <button type="button" id="tuya-atras" class="boton">Atrás</button>
+      <button type="button" id="tuya-si" class="boton principal"></button>
+    </div>
   </dialog>
 
   <!-- Vincular la compu y el celular (vinculo.py) -->

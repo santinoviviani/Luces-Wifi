@@ -166,11 +166,29 @@ def controlar_pedido(url, action=None, query=None):
         raise ErrorNube("Pedido bloqueado: ese borrado de horarios no está permitido.", "bloqueado")
 
 
-def _pedir(url, id_dispositivo, ruta=None, **pedido):
+def pedir_con(claves, url, query=None, secreto=""):
+    """Un GET con unas claves que todavía no están guardadas (luces_tuya.py). Solo lee."""
+    return _pedir(url, secreto, claves=claves, **({"query": query} if query else {}))
+
+
+def guardar_claves(claves, ruta=None):
+    """Escribe tuya_nube.json. Si ya había uno distinto, antes lo copia al lado."""
+    ruta = ruta or ruta_claves()
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    if os.path.exists(ruta):
+        import datetime
+        import shutil
+        shutil.copy2(ruta, os.path.join(os.path.dirname(ruta), f"tuya_nube_antes_{datetime.datetime.now():%Y-%m-%d_%H-%M-%S}.json"))
+    with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(dict(zip(("region", "access_id", "access_secret"), claves)), f, indent=2)
+    os.replace(ruta + ".tmp", ruta)
+
+
+def _pedir(url, id_dispositivo, ruta=None, claves=None, **pedido):
     """Un pedido a la nube → "result". Errores: ErrorNube (sin claves, IDs ni URLs).
     `pedido`: action y post, solo para mandar_dato (por defecto, GET)."""
     controlar_pedido(url, pedido.get("action"), pedido.get("query"))  # antes de todo
-    claves = leer_claves(ruta)
+    claves = claves or leer_claves(ruta)
     secretos = (claves[1], claves[2], id_dispositivo)
     with _candado:
         cliente = _cliente(claves)

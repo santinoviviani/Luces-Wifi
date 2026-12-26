@@ -46,6 +46,11 @@ function mostrarConexion(ok) {
 
 // ---------- estado de la pantalla ----------
 
+const quieto = matchMedia("(prefers-reduced-motion: reduce)");
+// El mismo resorte del CSS; los navegadores viejos no conocen linear()
+const RESORTE = CSS.supports("transition-timing-function", "linear(0, 1)")
+  ? getComputedStyle(document.documentElement).getPropertyValue("--resorte").trim() : "cubic-bezier(0.34, 1.3, 0.64, 1)";
+
 const luces = []; // {id, nombre, blanco, tieneColor, controles, pedido, elegido, estado, aviso, version}
 let grupos = [];
 const avisoGrupo = {}; // nombre del grupo -> texto
@@ -755,21 +760,83 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- aviso flotante (resultado de aplicar, errores) ----------
-// Se muestra al lado de la columna y se va solo a los 6 segundos.
+// Se muestra al lado de la columna y se va solo a los 6 segundos: la línea de abajo dice cuánto le
+// queda. Arrastrándolo hacia un costado se va antes; mientras se lo tiene agarrado, espera.
 
 const AVISO_SEGUNDOS = 6;
-const temporizadores = new Map();
+const AVISO_SALIDA = 220; // ms, lo que tarda en irse
+const avisosVivos = new Map(); // elemento -> {quitar, reloj, fin, resta, linea, salida}
 
-function quitarLuego(el, quitar) {
-  clearTimeout(temporizadores.get(el));
-  temporizadores.set(el, setTimeout(quitar, AVISO_SEGUNDOS * 1000));
+function cortarAviso(el) {
+  const a = avisosVivos.get(el);
+  if (!a) return;
+  clearTimeout(a.reloj);
+  a.linea?.cancel();
+  a.salida?.cancel();
+  el.style.translate = "";
+  avisosVivos.delete(el);
+}
+
+function quitarLuego(el, quitar, segundos = AVISO_SEGUNDOS) {
+  cortarAviso(el);
+  const a = { quitar, resta: segundos * 1000 };
+  avisosVivos.set(el, a);
+  if (!quieto.matches) {
+    a.linea = el.animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: a.resta, fill: "forwards", pseudoElement: "::after" });
+  }
+  correrAviso(el, a);
+}
+
+function correrAviso(el, a) {
+  a.fin = Date.now() + a.resta;
+  a.linea?.play();
+  a.reloj = setTimeout(() => irseAviso(el, a), a.resta);
+}
+
+// lado: hacia dónde se va si se lo arrastró (-1 o 1); solo, baja un poco
+function irseAviso(el, a, lado = 0) {
+  clearTimeout(a.reloj);
+  const listo = () => { cortarAviso(el); a.quitar(); };
+  if (quieto.matches) return listo();
+  a.salida = el.animate([{ translate: el.style.translate || "0px", opacity: 1 }, { translate: lado ? `${lado * 320}px` : "0px 12px", opacity: 0 }],
+                        { duration: AVISO_SALIDA, easing: "ease-in", fill: "forwards" });
+  a.reloj = setTimeout(listo, AVISO_SALIDA);
+}
+
+let avisoAgarrado = null; // {el, a, id, x0, dx}
+document.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".aviso-flotante, .aviso-abajo"), a = avisosVivos.get(el);
+  if (e.button !== 0 || avisoAgarrado || !a || a.salida || e.target.closest("button")) return;
+  avisoAgarrado = { el, a, id: e.pointerId, x0: e.clientX, dx: 0 };
+  clearTimeout(a.reloj);
+  a.resta = Math.max(0, a.fin - Date.now());
+  a.linea?.pause();
+  try { el.setPointerCapture(e.pointerId); } catch { /* ya soltaste */ }
+});
+document.addEventListener("pointermove", (e) => {
+  const g = avisoAgarrado;
+  if (!g || e.pointerId !== g.id || avisosVivos.get(g.el) !== g.a) return;
+  g.dx = e.clientX - g.x0;
+  g.el.style.translate = `${g.dx}px`;
+});
+for (const fin of ["pointerup", "pointercancel"]) {
+  document.addEventListener(fin, (e) => {
+    const g = avisoAgarrado;
+    if (!g || e.pointerId !== g.id) return;
+    avisoAgarrado = null;
+    if (avisosVivos.get(g.el) !== g.a) return; // mientras tanto llegó otro aviso
+    if (fin === "pointerup" && Math.abs(g.dx) > 70) return irseAviso(g.el, g.a, Math.sign(g.dx));
+    g.el.style.translate = "";
+    if (g.dx && !quieto.matches) g.el.animate([{ translate: `${g.dx}px` }, { translate: "0px" }], { duration: 420, easing: RESORTE });
+    correrAviso(g.el, g.a);
+  });
 }
 
 function resultadoMoods(texto) {
   const el = document.getElementById("resultado-moods");
   el.textContent = texto;
   if (texto) quitarLuego(el, () => { el.textContent = ""; });
-  else clearTimeout(temporizadores.get(el));
+  else cortarAviso(el);
 }
 
 function soltarMoodActivo() {
@@ -947,7 +1014,6 @@ void main() {
   gl_FragColor = mix(texture2D(antes, uv), nuevo, avance >= 1.0 ? 1.0 : llego);
 }`;
 
-const quieto = matchMedia("(prefers-reduced-motion: reduce)");
 let gl = null;
 let lugarHumo = null; // las variables del programa
 let cambioHumo = null; // {desde, dura, burbuja}: el cambio de colores en camino
@@ -1490,15 +1556,23 @@ function levantar(el, e, editar) {
   requestAnimationFrame(seguirDedo);
 }
 
-// Los que cambian de lugar se deslizan
-function acomodar(o, mover) {
-  const otros = movibles(o).filter((h) => h !== o.el), antes = otros.map(lugarDe);
-  mover();
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  otros.forEach((h, i) => {
+// Los que cambian de lugar van con un resorte desde donde se los ve (aunque estén a mitad de camino)
+const dondeSeVen = (els) => els.map((h) => h.getBoundingClientRect());
+
+function deslizar(els, antes) {
+  if (quieto.matches) return;
+  els.forEach((h, i) => {
     const l = lugarDe(h), x = antes[i].x - l.x, y = antes[i].y - l.y;
-    if (x || y) h.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+    if (Math.abs(x) > 0.5 || Math.abs(y) > 0.5) {
+      h.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 520, easing: RESORTE });
+    }
   });
+}
+
+function acomodar(o, mover) {
+  const otros = movibles(o).filter((h) => h !== o.el), antes = dondeSeVen(otros);
+  mover();
+  deslizar(otros, antes);
 }
 
 function seguirDedo() {
@@ -1524,14 +1598,13 @@ function seguirDedo() {
 
 function soltarOrden(e, vale) {
   if (!orden || e.pointerId !== orden.id) return;
-  const o = orden, desde = o.el.style.transform;
+  const o = orden, desde = o.el.style.transform, veian = new Map(o.antes.map((h) => [h, h.getBoundingClientRect()]));
   orden = null;
   if (!vale) o.antes.forEach((h) => o.caja.insertBefore(h, o.caja.querySelector(":scope > .nuevo")));
   o.el.classList.remove("levantada");
   o.el.style.transform = "";
-  if (o.movido) o.el.animate([{ transform: desde }, { transform: "none" }], { duration: 180, easing: "ease-out" });
   if (arrastrando === o.el) arrastrando = null;
-  const ahora = movibles(o);
+  const ahora = movibles(o), lugar = ahora.indexOf(o.el), llega = lugarDe(o.el);
   if (vale && ahora.some((h, i) => h !== o.antes[i])) {
     if (o.mood) {
       moods = ahora.map((h) => moods[Number(h.dataset.mood)]);
@@ -1544,6 +1617,16 @@ function soltarOrden(e, vale) {
     }
   }
   redibujarPendientes();
+  if (o.movido && !quieto.matches) {
+    // Al dibujar de nuevo los moods, cada lugar es otro círculo: se anima el que quedó ahí
+    const quedaron = movibles(o), otros = quedaron.filter((h, i) => i !== lugar && veian.has(ahora[i]));
+    deslizar(otros, otros.map((h) => veian.get(ahora[quedaron.indexOf(h)])));
+    const el = quedaron[lugar], r = veian.get(o.el);
+    if (el && r) {
+      const x = r.x + r.width / 2 - llega.x - llega.w / 2, y = r.y + r.height / 2 - llega.y - llega.h / 2;
+      el.animate([{ transform: `translate(${x}px, ${y}px) scale(1.05)`, zIndex: 20 }, { transform: "none", zIndex: 20 }], { duration: 520, easing: RESORTE });
+    }
+  }
   if (vale && !o.movido && o.editar) o.editar();
 }
 
@@ -1558,12 +1641,15 @@ async function guardarOrden(ruta, datos) {
 }
 
 // Pone las tarjetas como se guardó. Las que no figuran quedan al final, y el comedero último
-function ordenarLuces() {
+function ordenarLuces(deslizando = false) {
   const lugar = (n) => { const i = ordenLuces.indexOf(n); return i < 0 ? ordenLuces.length + (n === COMEDERO) : i; };
   luces.sort((a, b) => lugar(a.nombre) - lugar(b.nombre) || a.id - b.id);
   const caja = document.getElementById("luces"), tarjetas = [...caja.querySelectorAll(":scope > .luz")];
   const bien = [...tarjetas].sort((a, b) => lugar(nombreTarjeta(a)) - lugar(nombreTarjeta(b)) || Number(a.dataset.luz) - Number(b.dataset.luz));
-  if (bien.some((t, i) => t !== tarjetas[i])) caja.append(...bien);
+  if (!bien.some((t, i) => t !== tarjetas[i])) return;
+  const seVen = bien.filter((t) => !t.hidden), antes = dondeSeVen(seVen);
+  caja.append(...bien);
+  if (deslizando) deslizar(seVen, antes);
 }
 
 document.addEventListener("pointermove", (e) => {
@@ -1695,7 +1781,46 @@ function mostrarNivel(nivel, v) {
   nivel.setAttribute("aria-valuenow", v);
   nivel.setAttribute("aria-valuetext", v + "%");
   nivel.removeAttribute("data-sin-dato");
-  nivel.querySelector(".nivel-numero").textContent = v + "%";
+  rodarNumero(nivel.querySelector(".nivel-numero"), v);
+}
+
+// El % grande, con una rueda por cifra. Se arma al empezar a ajustar; al redibujar vuelve a ser texto.
+function rodarNumero(el, v) {
+  if (quieto.matches) {
+    el.textContent = v + "%";
+    return;
+  }
+  let ruedas = el.querySelector(".ruedas");
+  if (!ruedas) {
+    const antes = parseInt(el.textContent, 10);
+    const rueda = `<span class="rueda"><span>${[..."0123456789"].map((n) => `<span>${n}</span>`).join("")}</span></span>`;
+    el.innerHTML = `<span class="ruedas">${rueda.repeat(3)}%</span>`;
+    ruedas = el.firstElementChild;
+    girarRuedas(ruedas, antes);
+    ruedas.getBoundingClientRect(); // arranca en el valor que se veía
+  }
+  girarRuedas(ruedas, v);
+}
+
+function girarRuedas(ruedas, v) {
+  [...ruedas.children].forEach((r, i) => {
+    r.classList.toggle("sobra", v < [100, 10, 0][i]);
+    r.firstElementChild.style.transform = `translateY(${-10 * (Math.floor(v / [100, 10, 1][i]) % 10)}%)`;
+  });
+}
+
+// Pasado el tope, la tarjeta cede un poco hacia ese lado, cada vez menos
+function estirar(tarjeta, exceso) {
+  if (quieto.matches) return;
+  const q = exceso ? 0.07 * (1 - 1 / (1 + Math.abs(exceso) / 60)) : 0;
+  tarjeta.style.transformOrigin = exceso > 0 ? "left" : "right";
+  tarjeta.style.scale = q ? `${(1 + q).toFixed(4)} ${(1 - q * 0.6).toFixed(4)}` : "";
+}
+
+function soltarEstirada(tarjeta) {
+  const { scale, transformOrigin } = tarjeta.style;
+  tarjeta.style.scale = tarjeta.style.transformOrigin = "";
+  if (scale) tarjeta.animate([{ scale, transformOrigin }, { scale: "1", transformOrigin }], { duration: 520, easing: RESORTE });
 }
 
 // Termina un ajuste: redibuja lo pendiente y, si cambió el valor, manda la orden
@@ -1739,8 +1864,9 @@ document.addEventListener("pointermove", (e) => {
     getSelection().removeAllRanges();
   }
   e.preventDefault();
-  const ancho = gesto.tarjeta.getBoundingClientRect().width;
-  const v = Math.max(1, Math.min(100, Math.round(gesto.inicial + ((e.clientX - gesto.x0) / ancho) * 100)));
+  const pide = gesto.inicial + ((e.clientX - gesto.x0) / gesto.tarjeta.offsetWidth) * 100;
+  const v = Math.max(1, Math.min(100, Math.round(pide)));
+  estirar(gesto.tarjeta, pide > 100 ? pide - 100 : Math.min(0, pide - 1));
   if (v !== gesto.valor) {
     gesto.valor = v;
     mostrarNivel(gesto.nivel, v);
@@ -1752,6 +1878,7 @@ function terminarGesto(e, mandar) {
   const g = gesto;
   gesto = null;
   if (!g.activo) return; // fue un clic: sigue como siempre
+  soltarEstirada(g.tarjeta);
   // El clic que el navegador dispara al soltar no cuenta
   ignorarClic = true;
   setTimeout(() => { ignorarClic = false; }, 0);
@@ -4363,20 +4490,19 @@ function decidirProg(trabajo, aviso, abrir) {
 
 function abrirTrabajoProg(trabajo) {
   if (!trabajo || !trabajo.abrir || !trabajosProg.includes(trabajo)) return;
+  cortarAviso(elProg("aviso"));
   elProg("aviso").hidden = true;
   elProg("titulo").textContent = trabajo.pedido.hora ? `Programación de las ${trabajo.pedido.hora}` : "Programación";
   trabajo.abrir();
   if (!dialogoProg.open) dialogoProg.showModal();
 }
 
-let relojAvisoProg = null;
 function avisarProg(texto, trabajo = null) {
   const el = elProg("aviso");
-  clearTimeout(relojAvisoProg);
   el.innerHTML = `<span>${esc(texto)}</span>` + (trabajo ? '<button type="button" class="boton chico">Ver</button>' : "");
   if (trabajo) el.querySelector("button").addEventListener("click", () => abrirTrabajoProg(trabajo));
   el.hidden = false;
-  relojAvisoProg = setTimeout(() => { el.hidden = true; }, trabajo ? 15000 : 6000);
+  quitarLuego(el, () => { el.hidden = true; }, trabajo ? 15 : AVISO_SEGUNDOS);
 }
 
 // botones: [[texto, función, "principal" | "peligro" | ""]]
@@ -4916,6 +5042,162 @@ dialogoMisLuces.addEventListener("submit", (e) => {
   else mandarMisLuces("agregar", { clave, nombre }, { nota: "Probando la luz…" });
 });
 
+// ---------- guía para agregar las luces de SmartLife ----------
+// Un paso por pantalla. Si algo falla, el servidor dice qué paso revisar. Los nombres en inglés son los de la web de Tuya.
+
+const TUYA_PASOS = [
+  { id: "antes", titulo: "Agregar luces de SmartLife", si: "Empezar", cuerpo: (d) => `
+    <p>Tuya, la empresa detrás de SmartLife, pide una cuenta de desarrollador para dejar que otra app maneje tus luces. Es gratis y se hace una sola vez.</p>
+    <p>Antes de empezar, tus luces tienen que andar en SmartLife.</p>
+    ${d.celular ? "<p><b>Conviene hacerlo en la compu:</b> en un paso hay que escanear un código con este celular. Después pasás las luces acá.</p>" : "<p>Tené a mano el celular con SmartLife.</p>"}` },
+  { id: "cuenta", titulo: "Creá la cuenta", pagina: "cuenta", cuerpo: () => `<ol>
+    <li>Registrate en la página de Tuya. Es una cuenta aparte de la de SmartLife.</li>
+    <li>Si pregunta el tipo de cuenta, salteá ese paso.</li></ol>` },
+  { id: "proyecto", titulo: "Creá un proyecto", pagina: "proyectos", cuerpo: () => `<ol>
+    <li>En <b>Cloud</b>, tocá <b>Create Cloud Project</b>.</li>
+    <li>Ponele cualquier nombre. En <b>Industry</b> y en <b>Development Method</b>, elegí <b>Smart Home</b>.</li>
+    <li>En <b>Data Center</b>, elegí el de tu país. Para Argentina, probá con <b>Eastern America</b>; si la cuenta de SmartLife es vieja, puede ser <b>Western America</b>.</li></ol>
+    <p class="tenue">Si no es ese, al final te aviso y lo cambiás.</p>` },
+  { id: "servicios", titulo: "Activá los servicios", pagina: "proyectos", cuerpo: () => `<ol>
+    <li>Si te los ofrece al crear el proyecto, autorizalos ahí. Si no, entrá al proyecto y a <b>Service API</b>, y tocá <b>Go to Authorize</b>.</li>
+    <li>Tienen que estar <b>IoT Core</b>, <b>Authorization</b> y, para los horarios, <b>Device Timer</b>.</li></ol>
+    <p class="tenue">IoT Core es una prueba gratis que hay que renovar cada tanto. Si vence, en casa las luces siguen andando; afuera y los horarios, no.</p>` },
+  { id: "vincular", titulo: "Vinculá SmartLife", pagina: "proyectos", cuerpo: () => `<ol>
+    <li>En el proyecto, entrá a <b>Devices</b>, <b>Link Tuya App Account</b> y <b>Add App Account</b>. Aparece un código QR.</li>
+    <li>En el celular, abrí SmartLife, entrá a <b>Yo</b> y tocá el escáner de arriba a la derecha.</li>
+    <li>Escaneá el código y confirmá. En la página, dejá <b>Automatic</b> y, si pregunta el permiso, el que deja controlar.</li></ol>
+    <p>Tus luces tienen que aparecer en esa página. Si no aparecen, cambiá el centro de datos arriba a la derecha.</p>` },
+  { id: "claves", titulo: "Pegá las dos claves", pagina: "proyectos", si: "Buscar mis luces", cuerpo: () => `
+    <p>Están en el proyecto, en <b>Overview</b>. Quedan guardadas solo en este equipo.</p>
+    <label class="campo"><span>Access ID</span><input type="text" id="tuya-id" autocomplete="off" spellcheck="false"></label>
+    <label class="campo"><span>Access Secret</span><input type="password" id="tuya-secreto" autocomplete="off"></label>` },
+  { id: "luces", titulo: "Elegí tus luces", cuerpo: () => "" },
+];
+const tuya = { paso: 0, luces: null, ocupada: false, probadas: false };
+const dialogoTuya = document.getElementById("dialogo-tuya");
+const elTuya = (id) => document.getElementById("tuya-" + id);
+
+function dibujarTuya(error = "") {
+  const p = TUYA_PASOS[tuya.paso], d = misLuces.datos, elegir = p.id === "luces";
+  elTuya("puntos").innerHTML = TUYA_PASOS.map((_, i) => `<i class="${i <= tuya.paso ? "hecho" : ""}"></i>`).join("");
+  elTuya("titulo").textContent = p.titulo;
+  // Solo se redibuja al cambiar de paso: lo escrito no se pierde si algo falla
+  if (elTuya("cuerpo").dataset.paso !== p.id || elegir) {
+    const nuevo = elTuya("cuerpo").cloneNode(false);
+    nuevo.dataset.paso = p.id;
+    nuevo.innerHTML = p.cuerpo(d) + (elegir ? lucesDeTuya() : "") + (!p.pagina ? "" : d.celular
+      ? "<p>La página es <b>platform.tuya.com</b></p>"
+      : `<div><button type="button" class="boton" data-pagina="${p.pagina}">Abrir la página de Tuya</button></div>`);
+    elTuya("cuerpo").replaceWith(nuevo);
+  }
+  elTuya("error").textContent = error;
+  elTuya("nota").textContent = tuya.ocupada ? (elegir && tuya.luces ? "Agregando…" : "Buscando tus luces. Puede tardar un minuto…") : "";
+  elTuya("atras").hidden = tuya.paso === 0;
+  elTuya("si").textContent = elegir ? (tuya.luces ? "Agregar" : "Probar de nuevo") : p.si || "Listo, seguir";
+  elTuya("si").hidden = elegir && Boolean(tuya.luces) && !tuya.luces.some((l) => l.color && !l.ya);
+  dialogoTuya.querySelectorAll("button:not(#tuya-cerrar), input").forEach((b) => { b.disabled = tuya.ocupada; });
+}
+
+function lucesDeTuya() {
+  if (!tuya.luces) return "";
+  if (!tuya.luces.length) return "<p>La cuenta no tiene luces: solo otros aparatos.</p>";
+  return tuya.luces.map((l) => {
+    const detalle = l.ya ? "Ya está en la app" : !l.color ? "Solo blanco: por ahora la app no la maneja"
+      : [l.blanco ? "Color y blanco" : "Color", l.cerca ? "por la wifi" : "por internet"].join(" · ");
+    return l.ya || !l.color ? `<div class="tuya-luz"><div><span>${esc(l.nombre)}</span><small>${detalle}</small></div></div>`
+      : `<div class="tuya-luz" data-clave="${l.clave}"><input type="checkbox" ${l.saltear ? "" : "checked"} aria-label="Agregar ${esc(l.nombre)}">
+        <div><input type="text" maxlength="40" autocomplete="off" aria-label="Nombre" value="${esc(l.nombre)}"><small>${detalle}</small></div></div>`;
+  }).join("") + (tuya.luces.some((l) => l.color && !l.ya && !l.cerca)
+    ? '<p class="tenue">Las que dicen «por internet» no aparecieron en esta wifi. Andan igual, un poco más lento; si están en casa, buscá de nuevo más tarde.</p>' : "");
+}
+
+function irATuya(id, error) {
+  tuya.paso = TUYA_PASOS.findIndex((p) => p.id === id);
+  dibujarTuya(error);
+}
+
+async function buscarTuya(claves = {}) {
+  tuya.ocupada = true;
+  tuya.luces = null;
+  dibujarTuya();
+  let r;
+  try {
+    r = await api("/api/mis-luces/tuya", claves);
+  } catch (e) {
+    r = { falla: e.message, paso: "" };
+  }
+  tuya.ocupada = false;
+  if (r.falla) {
+    // Con las claves ya probadas, después de arreglar el paso se busca directo
+    tuya.probadas = r.paso !== "claves" && (tuya.probadas || Boolean(claves.access_id) || misLuces.datos.tuya);
+    return r.paso ? irATuya(r.paso, r.falla) : dibujarTuya(r.falla);
+  }
+  tuya.luces = r.luces;
+  misLuces.datos.tuya = true;
+  irATuya("luces");
+}
+
+async function agregarTuya() {
+  const elegidas = [...dialogoTuya.querySelectorAll(".tuya-luz[data-clave]")].filter((f) => f.querySelector("[type=checkbox]").checked)
+    .map((f) => ({ clave: f.dataset.clave, nombre: f.querySelector("[type=text]").value }));
+  if (!elegidas.length) return void (elTuya("error").textContent = "Elegí al menos una luz.");
+  // Si falla, lo escrito y lo elegido quedan
+  for (const l of tuya.luces) {
+    const e = elegidas.find((x) => x.clave === l.clave);
+    l.saltear = !e;
+    if (e) l.nombre = e.nombre;
+  }
+  tuya.ocupada = true;
+  dibujarTuya();
+  let error = "";
+  try {
+    await api("/api/mis-luces/agregar-tuya", { luces: elegidas });
+    return location.reload();
+  } catch (e) {
+    error = e.message;
+  }
+  tuya.ocupada = false;
+  dibujarTuya(error);
+}
+
+elMis("tuya").addEventListener("click", () => {
+  dialogoMisLuces.close();
+  Object.assign(tuya, { luces: null, ocupada: false, probadas: misLuces.datos.tuya });
+  if (!misLuces.datos.tuya) tuya.paso = tuya.paso === TUYA_PASOS.length - 1 ? 0 : tuya.paso; // sigue donde quedó
+  else tuya.paso = TUYA_PASOS.length - 1;
+  elTuya("cuerpo").dataset.paso = "";
+  dibujarTuya();
+  dialogoTuya.showModal();
+  if (misLuces.datos.tuya) buscarTuya(); // las claves ya están: directo a las luces
+});
+elTuya("cerrar").addEventListener("click", () => dialogoTuya.close());
+elTuya("atras").addEventListener("click", () => {
+  tuya.paso--;
+  dibujarTuya();
+});
+elTuya("si").addEventListener("click", () => {
+  const id = TUYA_PASOS[tuya.paso].id;
+  if (id === "luces") return tuya.luces ? agregarTuya() : buscarTuya();
+  if (id === "claves") {
+    const [access_id, access_secret] = ["id", "secreto"].map((x) => elTuya(x).value.trim());
+    if (!access_id !== !access_secret || (!access_id && !tuya.probadas)) return dibujarTuya("Hacen falta las dos claves.");
+    return buscarTuya(access_id ? { access_id, access_secret } : {});
+  }
+  // Volvió a un paso para arreglar algo: con las claves ya puestas no hace falta seguir la guía entera
+  if (tuya.probadas && id !== "antes") return buscarTuya();
+  tuya.paso++;
+  dibujarTuya();
+});
+dialogoTuya.addEventListener("click", async (e) => {
+  const pagina = e.target.closest("[data-pagina]")?.dataset.pagina;
+  if (!pagina) return;
+  try {
+    await api("/api/mis-luces/abrir", { pagina });
+  } catch (err) {
+    elTuya("error").textContent = err.message;
+  }
+});
+
 // ---------- vínculo con el otro equipo ----------
 // El servidor sincroniza y recibe los avisos del otro equipo. Acá queda siempre un pedido abierto, que
 // se contesta cuando hay algo nuevo (con la marca de lo último que se vio).
@@ -4961,7 +5243,7 @@ async function traerCambios() {
     if (vinculo.datos.disponible && vinculo.datos.cambios !== vinculo.cambios && !ocupada) {
       const cuantos = vinculo.datos.cambios;
       ordenLuces = (await api("/api/orden")).luces;
-      ordenarLuces();
+      ordenarLuces(true); // lo cambió el otro equipo: se ve el movimiento
       await Promise.all([cargarMoods(), cargarGrupos(), cargarProgramaciones()]);
       vinculo.cambios = cuantos;
     }
