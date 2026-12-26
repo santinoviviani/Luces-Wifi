@@ -26,6 +26,8 @@ Formato confirmado con la primera lectura (comparada con lo que muestra SmartLif
 Cada campo dice [confirmado] o [sin confirmar]. Si existe capturas_sueno/conocidos.json,
 compara con esos valores. Nunca muestra claves, IDs ni IPs. capturas_sueno/ está en el .gitignore.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import datetime
 import json
@@ -36,7 +38,7 @@ import sys
 # El formato confirmado vive en planes_tuya.py (lo usa también la app)
 from planes_tuya import DATOS, PLANES, DIAS, FORMA, a_bytes, texto_dias, hhmm, planes, tiempos, texto_minutos
 
-CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "capturas_sueno")
+CARPETA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "capturas_sueno")
 CONFIRMADO, SIN_CONFIRMAR = "[confirmado]", "[sin confirmar]"
 
 SALIDA_OK, SALIDA_CONFIG, SALIDA_PERMISOS, SALIDA_OTRO = 0, 1, 2, 3

@@ -24,6 +24,8 @@ Llamadas (documentación de Tuya, Device Timer):
   NUNCA      DELETE /v2.0/cloud/timer/device/{lámpara}  (borra TODOS: bloqueado en nube_tuya)
 Nunca muestra claves, el ID de la lámpara ni IDs de horarios.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import copy
 import datetime
@@ -44,7 +46,7 @@ ACCION_PRUEBA = [{"code": "switch_led", "value": False}]  # Apagar
 PALABRA = "ENVIAR"
 ESPERA = 2       # segundos antes de cada relectura
 RELECTURAS = 3
-CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "capturas_horarios_tuya")
+CARPETA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "capturas_horarios_tuya")
 OCULTO = "«horario de prueba»"
 
 SALIDA_OK, SALIDA_FRENO, SALIDA_PERMISOS, SALIDA_OTRO = 0, 1, 2, 3

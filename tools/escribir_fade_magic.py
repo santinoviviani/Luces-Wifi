@@ -37,6 +37,8 @@ Resguardos:
     si quedó un horario de prueba, ofrece limpiarlo antes de seguir.
 Escribe en la luz: lo corrés vos.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import datetime
 import glob
@@ -47,7 +49,7 @@ import time
 
 import horarios
 
-CARPETA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "capturas_fade_magic")
+CARPETA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "capturas_fade_magic")
 ESPERA_MIN = 3     # el horario se programa para dentro de unos 3 minutos (en el reloj de la luz)
 DURA = 2           # minutos que dura cada fade
 SIN_DATO = "sin dato"

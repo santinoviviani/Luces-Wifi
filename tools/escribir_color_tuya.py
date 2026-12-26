@@ -17,6 +17,8 @@ El color de cada prueba es distinto del que tenía la luz: así se nota si lo pu
 Nunca toca los horarios ni los planes que ya existían, y al final compara. Guarda capturas en
 capturas_horarios_tuya/ (ignorada por git). Nunca muestra claves ni IDs.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import base64
 import datetime

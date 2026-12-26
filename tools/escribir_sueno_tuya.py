@@ -45,6 +45,8 @@ días, inicio y transición de cada uno). Si difiere, o si no hay con qué compa
 Al releer comprueba que el plan de prueba siga desactivado: si quedó activo, lo avisa en grande y
 dice cómo apagarlo. El segundo plan de sueño y un despertar activo son pruebas aparte.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import base64
 import json

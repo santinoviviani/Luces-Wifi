@@ -13,6 +13,8 @@ Qué hace:
 - Dice cuántos horarios devolvió la nube, y distingue "0 horarios" de un error de permisos.
 - Nunca muestra claves, IDs, IPs ni la respuesta cruda.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import json
 import os
 import sys

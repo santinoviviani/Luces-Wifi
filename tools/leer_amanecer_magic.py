@@ -22,6 +22,8 @@ Rareza de flux_led: setModeSunrise y setModeSunset copian el brillo final tambi�
 (blanco cálido), y al releer, flux_led llama "ww" (blanco) a todo horario con el byte 12 distinto
 de 0. Por eso este script muestra el byte 12 aparte.
 """
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent.parent))  # para importar los módulos de la raíz
 import argparse
 import datetime
 import sys

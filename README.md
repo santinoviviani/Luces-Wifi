@@ -250,7 +250,7 @@ los moods y las programaciones del celular.
 - `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
 - `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
 - `app_luces.py`: la interfaz anterior, de escritorio (tkinter).
-- `leer_*.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`: scripts sueltos
+- `tools/`: `leer_*.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`, scripts sueltos
   de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
   horarios: leé lo que dice cada uno antes de correrlo.
 
