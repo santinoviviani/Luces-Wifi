@@ -10,7 +10,7 @@ Una sola app abierta a la vez: si ya hay una, se trae su ventana al frente.
 import logging, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, webbrowser
 
 # El .exe (tools/armar_instaladores.py) no tiene carpeta propia: los datos van a %APPDATA%\LucesWifi\datos.
-# Sin devices.json ahí, abre con luces simuladas.
+# Sin luces propias ahí, abre con las de ejemplo.
 EMPAQUETADA = bool(getattr(sys, "frozen", False))
 if EMPAQUETADA:
     _datos = os.path.join(os.environ.get("APPDATA", tempfile.gettempdir()), "LucesWifi", "datos")
@@ -19,6 +19,7 @@ if EMPAQUETADA:
 
 from werkzeug.serving import make_server
 
+import lista_luces
 import servidor
 
 # Al cerrar la ventana, la página avisa "adiós". Si en este tiempo no llega otro
@@ -193,17 +194,19 @@ def vigilar_opacidad(antes):
 
 
 def main():
-    demo = "--demo" in sys.argv or (EMPAQUETADA and not os.path.exists(os.path.join(os.environ["HILIGHTS_DATOS"], "devices.json")))
+    pedida = "--demo" in sys.argv
+    datos = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
     if not soy_la_unica():
         if not traer_ventana_existente():
             avisar("Hi-lights ya está abierta.")
         return
     logging.getLogger("werkzeug").setLevel(logging.ERROR)  # sin un renglón por cada pedido
 
-    app = servidor.crear_app(demo=demo)
+    # Sin luces propias todavía, muestra las de ejemplo (y desde la pantalla se pasa a las propias)
+    app = servidor.Puerta(demo=pedida or not lista_luces.hay(datos), cambiable=not pedida)
     # Puerto 0: el sistema elige uno libre. Solo escucha en esta compu.
     srv = make_server("127.0.0.1", 0, app, threaded=True)
-    url = f"http://127.0.0.1:{srv.server_port}/?t={app.config['TOKEN']}"
+    url = f"http://127.0.0.1:{srv.server_port}/?t={app.app.config['TOKEN']}"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     edge = buscar_edge()
@@ -230,10 +233,10 @@ def main():
         while True:
             time.sleep(0.5)
             ahora = time.monotonic()
-            adios = app.config["ADIOS"]
+            adios = app.app.config["ADIOS"]
             if adios is not None and ahora - adios > ESPERA_TRAS_ADIOS:
                 break  # cerraste la ventana
-            ultimo = app.config["ULTIMO_LATIDO"]
+            ultimo = app.app.config["ULTIMO_LATIDO"]
             if ahora - (ultimo if ultimo is not None else inicio) > ESPERA_SIN_LATIDO:
                 break
     except KeyboardInterrupt:

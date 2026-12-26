@@ -22,41 +22,48 @@ def _datos(carpeta):
 
 
 def reales(carpeta):
-    """¿Ya se trajeron las luces de la compu?"""
-    return os.path.exists(os.path.join(_datos(carpeta), "devices.json"))
+    """¿Ya hay luces propias (de la compu o agregadas acá)? ¿Ya se trajeron las luces de la compu?"""
+    return any(os.path.exists(os.path.join(_datos(carpeta), n)) for n in ("devices.json", "luces.json"))
 
 
 def iniciar(carpeta):
     """Devuelve la dirección de la pantalla. Si ya estaba andando, la misma."""
-    global _url, _app
+    global _url
     with _candado:
         if _url is None:
             os.environ["APPDATA"] = carpeta  # los archivos de la app van a su carpeta privada
             con_reales = reales(carpeta)
-            if con_reales:
-                os.environ["HILIGHTS_DATOS"] = _datos(carpeta)  # devices, config, moods y grupos
+            os.makedirs(_datos(carpeta), exist_ok=True)
+            os.environ["HILIGHTS_DATOS"] = _datos(carpeta)  # las luces propias, sus moods y grupos
             from werkzeug.serving import make_server
             import servidor
             if not os.path.exists(os.path.join(servidor.WEB, "index.html")):
                 raise RuntimeError("Falta la pantalla (carpeta web) en el APK.")
             logging.getLogger("werkzeug").setLevel(logging.ERROR)
-            app = servidor.crear_app(demo=not con_reales, volver_tarde=con_reales)
-            if con_reales:
-                @app.after_request
-                def despues(respuesta):
-                    # Al tocar horarios pudo aparecer o irse un «solo esta vez»
-                    from flask import request
-                    if request.method == "POST" and any(x in request.path for x in ("horarios", "planes", "programaciones", "comidas")):
-                        _agendar(app)
-                    return respuesta
+            puerta = servidor.Puerta(demo=not con_reales, volver_tarde=True, al_crear=_al_crear)
             # Puerto 0: uno libre. Solo escucha adentro del celular, y pide el código de la dirección.
-            srv = make_server("127.0.0.1", 0, app, threaded=True)
+            srv = make_server("127.0.0.1", 0, puerta, threaded=True)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
-            _app = app
-            if con_reales:
-                _agendar(app)
-            _url = f"http://127.0.0.1:{srv.server_port}/?t={app.config['TOKEN']}"
+            _url = f"http://127.0.0.1:{srv.server_port}/?t={puerta.app.config['TOKEN']}"
         return _url
+
+
+def _al_crear(app, demo):
+    """Con cada app nueva: al abrir, y cuando cambia la lista de luces."""
+    global _app
+    _app = app
+    if demo:
+        return
+
+    @app.after_request
+    def despues(respuesta):
+        # Al tocar horarios pudo aparecer o irse un «solo esta vez»
+        from flask import request
+        if request.method == "POST" and any(x in request.path for x in ("horarios", "planes", "programaciones", "comidas")):
+            _agendar(app)
+        return respuesta
+
+    _agendar(app)
 
 
 def _espera(vuelta, ahora):
@@ -134,8 +141,8 @@ def _valido(datos):
         return None
     a = datos["archivos"]
     formas = {"devices.json": list, "config_local.json": dict, "moods.json": dict, "grupos.json": dict, "tuya_nube.json": dict,
-              "vinculo.json": dict}
-    if "devices.json" not in a or any(k not in formas or not isinstance(v, formas[k]) for k, v in a.items()):
+              "vinculo.json": dict, "luces.json": dict}
+    if not {"devices.json", "luces.json"} & set(a) or any(k not in formas or not isinstance(v, formas[k]) for k, v in a.items()):
         return None
     return a
 
@@ -180,8 +187,8 @@ def traer(carpeta, direccion, clave):
     try:
         os.makedirs(datos, exist_ok=True)
         os.makedirs(nube, exist_ok=True)
-        # devices.json al final: es el que dice que está todo
-        for nombre in sorted(archivos, key=lambda n: n == "devices.json"):
+        # La lista de luces al final: es la que dice que está todo
+        for nombre in sorted(archivos, key=lambda n: n in ("devices.json", "luces.json")):
             ruta = os.path.join(nube if nombre in ("tuya_nube.json", "vinculo.json") else datos, nombre)
             if "vinculo.json" in archivos and nombre in ("moods.json", "grupos.json") and os.path.exists(ruta):
                 continue  # los del celular no se pisan: el vínculo los junta con los de la compu

@@ -4765,6 +4765,157 @@ addEventListener("online", cambioDeRed);
 if (navigator.connection) navigator.connection.addEventListener("change", cambioDeRed);
 document.addEventListener("visibilitychange", () => reintentar(true));
 
+// ---------- mis luces: agregar, renombrar y quitar ----------
+// Al cambiar la lista el servidor se arma de nuevo, así que la página se recarga.
+
+const misLuces = { datos: null, halladas: null, editando: null, ocupada: false };
+const dialogoMisLuces = document.getElementById("dialogo-mis-luces");
+const elMis = (id) => document.getElementById("mis-luces-" + id);
+
+async function cargarMisLuces() {
+  try {
+    misLuces.datos = await api("/api/mis-luces");
+  } catch (e) {
+    return mostrarMisLucesError(e.message);
+  }
+  const d = misLuces.datos, vacia = !d.ejemplo && !luces.length;
+  document.getElementById("abrir-mis-luces").hidden = d.ejemplo || !d.cambiable;
+  document.getElementById("sin-luces").hidden = !d.cambiable || !(d.ejemplo || vacia);
+  document.getElementById("sin-luces-texto").textContent = d.ejemplo
+    ? "Estas luces son de ejemplo: podés tocar todo." : "Todavía no agregaste ninguna luz.";
+  document.getElementById("usar-propias").textContent = d.ejemplo ? "Usar las mías" : "Agregar luz";
+  document.getElementById("ver-ejemplo").hidden = d.ejemplo || d.luces.length > 0;
+  if (sessionStorage.getItem("mis-luces")) {
+    sessionStorage.removeItem("mis-luces");
+    abrirMisLuces();
+  }
+}
+
+function mostrarMisLucesError(texto) {
+  elMis("error").textContent = texto;
+}
+
+const TIPOS_LUZ = { magic: "Magic Home", tuya: "SmartLife" };
+
+function dibujarMisLuces() {
+  const d = misLuces.datos, edita = misLuces.editando;
+  const formulario = (valor, si) => `
+    <form class="mi-luz-fila"><input type="text" maxlength="40" autocomplete="off" placeholder="Nombre" aria-label="Nombre" value="${esc(valor)}">
+      <button type="submit" class="boton principal">${si}</button></form>`;
+  elMis("lista").innerHTML = d.luces.map((l) => `
+    <div class="mi-luz" data-id="${esc(l.id)}">
+      ${edita === l.id ? formulario(l.nombre, "Guardar") : `
+      <div class="mi-luz-fila"><span class="nombre">${esc(l.nombre)}<small>${TIPOS_LUZ[l.tipo]}${l.quitada ? " · quitada" : ""}</small></span>
+        ${l.quitada ? '<button type="button" class="boton" data-que="volver">Agregar</button>'
+          : '<button type="button" class="boton" data-que="editar">Renombrar</button><button type="button" class="boton peligro" data-que="quitar">Quitar</button>'}
+      </div>`}
+    </div>`).join("");
+  const nuevas = (misLuces.halladas || []).filter((h) => !h.ya);
+  elMis("halladas").innerHTML = nuevas.map((h) => `
+    <div class="mi-luz" data-clave="${h.clave}">
+      <div class="mi-luz-fila"><span class="nombre">Magic Home<small>${esc(h.modelo)}</small></span>
+        <button type="button" class="boton" data-que="probar">Parpadear</button>
+        ${edita === h.clave ? "" : '<button type="button" class="boton principal" data-que="editar">Agregar</button>'}</div>
+      ${edita !== h.clave ? "" : formulario("", "Agregar") + (d.sugeridos.length
+        ? `<small>Nombres que usan tus moods y grupos:</small><div class="mi-luz-fila">${d.sugeridos.map((n) =>
+          `<button type="button" class="boton" data-que="sugerido">${esc(n)}</button>`).join("")}</div>` : "")}
+    </div>`).join("");
+  if (misLuces.halladas && !misLuces.ocupada) {
+    const ya = misLuces.halladas.filter((h) => h.ya).map((h) => h.ya);
+    elMis("nota").textContent = [nuevas.length ? "" : ya.length ? "No hay ninguna nueva." : "No contestó ninguna Magic Home. Tiene que estar enchufada y en esta misma wifi.",
+                                 ya.length ? `Ya ${ya.length === 1 ? "está" : "están"}: ${ya.join(", ")}.` : ""].filter(Boolean).join(" ");
+  }
+  dialogoMisLuces.querySelectorAll("button:not(#mis-luces-cerrar), input").forEach((b) => { b.disabled = misLuces.ocupada; });
+}
+
+// Manda un cambio. Si recarga, la página vuelve con la lista nueva
+async function mandarMisLuces(que, datos, { nota = "", recarga = true } = {}) {
+  if (misLuces.ocupada) return null;
+  misLuces.ocupada = true;
+  mostrarMisLucesError("");
+  elMis("nota").textContent = nota;
+  dibujarMisLuces();
+  try {
+    const r = await api("/api/mis-luces/" + que, datos);
+    if (recarga) location.reload();
+    return r;
+  } catch (e) {
+    mostrarMisLucesError(e.message);
+    return null;
+  } finally {
+    if (nota) elMis("nota").textContent = "";
+    misLuces.ocupada = false;
+    dibujarMisLuces();
+  }
+}
+
+// Si los nombres pasan al otro equipo, y si no, por qué
+function dibujarMisLucesVinculo() {
+  const v = vinculo.datos;
+  elMis("vinculo").textContent = !v?.disponible ? "" : !v.vinculado ? "Este equipo no está vinculado: los nombres que cambies quedan solo acá."
+    : v.error ? `Los nombres no están pasando al otro equipo: ${v.error}` : "Los nombres que cambies pasan a tu otro equipo.";
+}
+
+function abrirMisLuces() {
+  Object.assign(misLuces, { halladas: null, editando: null });
+  mostrarMisLucesError("");
+  elMis("nota").textContent = "";
+  dibujarMisLuces();
+  dibujarMisLucesVinculo();
+  dialogoMisLuces.showModal();
+}
+
+document.getElementById("abrir-mis-luces").addEventListener("click", abrirMisLuces);
+document.getElementById("usar-propias").addEventListener("click", () => {
+  if (misLuces.datos.ejemplo) mandarSinLuces("propias");
+  else abrirMisLuces();
+});
+document.getElementById("ver-ejemplo").addEventListener("click", () => mandarSinLuces("ejemplo"));
+
+async function mandarSinLuces(que) {
+  try {
+    await api("/api/mis-luces/" + que, {});
+    location.reload();
+  } catch (e) {
+    document.getElementById("sin-luces-texto").textContent = e.message;
+  }
+}
+
+elMis("cerrar").addEventListener("click", () => dialogoMisLuces.close());
+elMis("buscar").addEventListener("click", async () => {
+  misLuces.halladas = misLuces.editando = null;
+  const r = await mandarMisLuces("buscar", {}, { nota: "Buscando en la wifi…", recarga: false });
+  if (!r) return;
+  misLuces.halladas = r.halladas;
+  dibujarMisLuces();
+});
+
+dialogoMisLuces.addEventListener("click", (e) => {
+  const boton = e.target.closest("[data-que]"), fila = e.target.closest(".mi-luz");
+  if (!boton || !fila) return;
+  const { id, clave } = fila.dataset, que = boton.dataset.que;
+  if (que === "editar") {
+    misLuces.editando = id || clave;
+    dibujarMisLuces();
+    dialogoMisLuces.querySelector(".mi-luz input")?.focus();
+  } else if (que === "sugerido") {
+    fila.querySelector("input").value = boton.textContent;
+  } else if (que === "probar") {
+    mandarMisLuces("probar", { clave }, { nota: "Mirá cuál parpadea…", recarga: false });
+  } else if (que === "volver") {
+    mandarMisLuces("agregar", { id });
+  } else if (que === "quitar") {
+    const l = misLuces.datos.luces.find((x) => x.id === id);
+    if (confirm(`¿Quitar «${l.nombre}» de este equipo? Sus moods y horarios quedan, y la podés volver a agregar.`)) mandarMisLuces("quitar", { id });
+  }
+});
+dialogoMisLuces.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const { id, clave } = e.target.closest(".mi-luz").dataset, nombre = e.target.querySelector("input").value;
+  if (id) mandarMisLuces("renombrar", { id, nombre });
+  else mandarMisLuces("agregar", { clave, nombre }, { nota: "Probando la luz…" });
+});
+
 // ---------- vínculo con el otro equipo ----------
 // El servidor sincroniza y recibe los avisos del otro equipo. Acá queda siempre un pedido abierto, que
 // se contesta cuando hay algo nuevo (con la marca de lo último que se vio).
@@ -4778,6 +4929,9 @@ async function mirarVinculo() {
   vinculo.preguntando = true;
   try {
     const v = await api("/api/vinculo" + (vinculo.datos?.marca ? "?marca=" + encodeURIComponent(vinculo.datos.marca) : "?ya=1"));
+    // La app se rehízo (el otro equipo le cambió el nombre a una luz): se carga todo de nuevo
+    if (vinculo.arranque && v.arranque !== vinculo.arranque) vinculo.recargar = true;
+    vinculo.arranque = v.arranque;
     vinculo.datos = v;
     dibujarVinculo();
     if (v.disponible && v.luces !== vinculo.luces) {
@@ -4799,7 +4953,11 @@ async function traerCambios() {
   vinculo.trayendo = true;
   try {
     // Nada se recarga con algo en la mano o una ventana de edición abierta: queda para la próxima
-    const ocupada = orden || [...document.querySelectorAll("dialog[open]")].some((d) => d !== dialogoVinculo);
+    const ocupada = orden || [...document.querySelectorAll("dialog[open]")].some((d) => d !== dialogoVinculo && !(d === dialogoMisLuces && !misLuces.editando && !misLuces.ocupada));
+    if (vinculo.recargar && !ocupada) {
+      if (dialogoMisLuces.open) sessionStorage.setItem("mis-luces", "1"); // vuelve a abrirse con los nombres nuevos
+      return location.reload();
+    }
     if (vinculo.datos.disponible && vinculo.datos.cambios !== vinculo.cambios && !ocupada) {
       const cuantos = vinculo.datos.cambios;
       ordenLuces = (await api("/api/orden")).luces;
@@ -4817,6 +4975,7 @@ async function traerCambios() {
 function dibujarVinculo() {
   const v = vinculo.datos, boton = document.getElementById("boton-vinculo");
   boton.hidden = !v.disponible;
+  dibujarMisLucesVinculo();
   boton.classList.toggle("con-error", Boolean(v.vinculado && v.error));
   if (!v.disponible) return;
   const [titulo, texto, si] = v.pedido
@@ -4925,6 +5084,7 @@ async function iniciar() {
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
+  cargarMisLuces();
   try {
     ordenLuces = (await api("/api/orden")).luces;
     ordenarLuces();

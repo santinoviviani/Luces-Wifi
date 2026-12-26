@@ -37,10 +37,18 @@ class Avisos:
         self._vistos = {}  # quién → el último aviso, para no aceptar uno repetido
         self._equipos = {}  # dirección → cuándo se lo escuchó
         self._socket = None
+        self._fin = False
         self._candado = threading.Lock()
 
     def empezar(self):
         threading.Thread(target=self._seguir, daemon=True, name="avisos").start()
+
+    def terminar(self):
+        self._fin = True  # la escucha se cierra sola en un segundo
+
+    def conocer(self, otro):
+        """Los equipos que ya había escuchado el que estaba antes."""
+        self._equipos = dict(otro._equipos)
 
     def mandar(self, que):
         """Le avisa al otro equipo. Nunca falla ni espera respuesta."""
@@ -128,7 +136,7 @@ class Avisos:
 
     def _seguir(self):
         proximo_hola = 0
-        while True:
+        while not self._fin:
             clave = self._clave()
             if not clave:  # sin vínculo no se escucha nada
                 self._cerrar()
@@ -150,7 +158,7 @@ class Avisos:
                 continue  # Windows avisa así que el otro equipo no estaba escuchando
             except OSError:
                 self._cerrar()  # puerto ocupado o cambio de red
-                time.sleep(5)
+                time.sleep(2)
                 continue
             try:
                 que = self._revisar(paquete, clave)
@@ -166,3 +174,4 @@ class Avisos:
                     self._al_llegar(que)
             except Exception:
                 pass  # un paquete raro no corta la escucha
+        self._cerrar()

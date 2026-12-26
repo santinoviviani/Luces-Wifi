@@ -204,6 +204,22 @@ def reemplazar(ruta, lista, esperada):
         return True
 
 
+def renombrar(ruta, de, a):
+    """Una luz cambió de nombre."""
+    with _CANDADO:
+        lista = leer(ruta)
+        antes = copy.deepcopy(lista)
+        for e in lista:
+            for p in e["piezas"]:
+                if p["luz"] == de:
+                    p["luz"] = a
+            for que in ("fades", "colores", "apagados"):
+                if de in e[que]:
+                    e[que][a] = e[que].pop(de)
+        if lista != antes:
+            _escribir(ruta, lista)
+
+
 def buscar(lista, id_):
     return next((e for e in lista if e["id"] == id_), None)
 

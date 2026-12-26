@@ -21,12 +21,12 @@ APP_GITHUB = "Ov23liRb4dem1R72bqJc"
 PERMISO = "gist"
 ARCHIVO = "hi-lights.txt"
 ASOCIADO = b"hi-lights vinculo 1"
-VERSION = 1
+VERSION = 2  # la 2 suma los cambios de nombre; sin ninguno se escribe como la 1, que entienden las apps de antes
 TIEMPO_LIMITE = 10
 API = "https://api.github.com/gists"
 
 # Cómo se reconoce cada cosa en su lista. "orden" se compara entero
-CLAVES = {"moods": "nombre", "grupos": "nombre", "programaciones": "id"}
+CLAVES = {"moods": "nombre", "grupos": "nombre", "programaciones": "id", "renombres": "id"}
 SECCIONES = (*CLAVES, "orden")
 
 
@@ -73,7 +73,9 @@ def juntar(base, aca, alla):
     for s in SECCIONES:
         b, l, r = base.get(s), aca.get(s), alla.get(s)
         if l is None or r is None:
-            salida[s] = r if l is None else l
+            v = r if l is None else l
+            if v is not None and (v or s != "renombres"):
+                salida[s] = v
         elif s in CLAVES:
             salida[s] = _juntar_lista(b, l, r, CLAVES[s])
         elif b is None:
@@ -88,7 +90,7 @@ def juntar(base, aca, alla):
 def cifrar(clave, datos):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     nonce = secrets.token_bytes(12)
-    claro = json.dumps({"v": VERSION, **datos}, ensure_ascii=False).encode()
+    claro = json.dumps({"v": 2 if datos.get("renombres") else 1, **datos}, ensure_ascii=False).encode()
     return base64.b64encode(nonce + AESGCM(base64.b64decode(clave)).encrypt(nonce, claro, ASOCIADO)).decode()
 
 
@@ -100,7 +102,7 @@ def descifrar(clave, texto):
         datos = json.loads(AESGCM(base64.b64decode(clave)).decrypt(crudo[:12], crudo[12:], ASOCIADO))
     except (InvalidTag, ValueError, TypeError):
         raise ErrorVinculo("Lo guardado en GitHub no se puede leer con esta clave. Pasá las luces al celular de nuevo.", True)
-    if datos.pop("v", None) != VERSION:
+    if datos.pop("v", None) not in (1, VERSION):
         raise ErrorVinculo("El otro equipo tiene una versión más nueva de la app: actualizá esta.", True)
     return datos
 
@@ -246,7 +248,7 @@ class Vinculo:
         with self._candado:
             clave = base64.b64encode(secrets.token_bytes(32)).decode()
             aca = self._leer()
-            contenido = {s: v for s, v in aca.items() if v is not None}
+            contenido = {s: v for s, v in aca.items() if v is not None and (v or s != "renombres")}
             r = self._cuerpo(self._pedir("POST", API, token, json={
                 "description": "Hi-lights: moods, grupos y horarios (cifrado)", "public": False,
                 "files": {ARCHIVO: {"content": cifrar(clave, contenido)}}}))

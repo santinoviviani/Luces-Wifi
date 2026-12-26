@@ -7,8 +7,7 @@ from luces_lib import NoResponde, SinColor
 CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
 ARCHIVO_GRUPOS = os.path.join(CARPETA, "grupos.json")
 
-# Se crea solo si no existe grupos.json
-GRUPOS_INICIALES = [{"nombre": "Pieza", "luces": ["Velador", "Techo", "Cama"]}]
+GRUPOS_INICIALES = []  # la app real arranca sin grupos
 
 
 class Grupos:
@@ -42,7 +41,7 @@ class Grupos:
         except (OSError, ValueError, KeyError, TypeError):
             # No lo pisamos ahora: se respalda en .bak al guardar el primer cambio
             self._roto = True
-            self.aviso = "grupos.json no se pudo leer: arranco con el grupo Pieza"
+            self.aviso = "grupos.json no se pudo leer: arranco sin grupos"
             return [dict(g, luces=list(g["luces"])) for g in self.iniciales]
         return lista
 

@@ -66,10 +66,12 @@ def juntar():
     import nube_tuya
     import vinculo
     usados = {luz.datos[0] for luz in luces_lib.LUCES if hasattr(luz, "datos")}
-    datos = {"devices.json": [{k: d[k] for k in ("name", "id", "ip", "key", "version") if k in d or k != "version"}
-                              for d in leer_json(luces_lib.ARCHIVO_DEVICES) if d.get("id") in usados]}
-    ip = next((luz.ip for luz in luces_lib.LUCES if hasattr(luz, "ip")), None)
-    if ip:
+    lista = luces_lib.leer_lista()
+    lista["luces"] = [f for f in lista["luces"] if not f.get("quitada")]
+    datos = {"luces.json": {"version": 1, **lista}, "devices.json": [{k: d[k] for k in ("name", "id", "ip", "key", "version") if k in d or k != "version"}
+                              for d in leer_json(luces_lib.ARCHIVO_DEVICES) or [] if d.get("id") in usados]}
+    ip = luces_lib.leer_config("magic_ip")[0]
+    if ip and any(f.get("config") for f in lista["luces"]):
         datos["config_local.json"] = {"magic_ip": ip}
     for nombre, ruta in (("moods.json", moods.ARCHIVO_MOODS), ("grupos.json", grupos.ARCHIVO_GRUPOS),
                          ("tuya_nube.json", nube_tuya.ruta_claves()), ("vinculo.json", vinculo.ruta_por_defecto())):
@@ -153,7 +155,7 @@ def main():
     except OSError:
         srv, qr = servidor(cifrado, clave, mi_ip())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print("Para pasar: " + ", ".join({"devices.json": f"{len(datos['devices.json'])} luces Tuya", "config_local.json": "la Magic Home",
+    print("Para pasar: " + ", ".join({"luces.json": "la lista de luces", "devices.json": f"{len(datos['devices.json'])} luces Tuya", "config_local.json": "la Magic Home",
                                       "moods.json": "los moods", "grupos.json": "los grupos",
                                       "tuya_nube.json": "las claves de la nube", "vinculo.json": "el vínculo"}[k] for k in datos) + ".")
     print("Se abrió un QR en el navegador. Escanealo con el celular, en la misma wifi.")

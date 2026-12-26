@@ -16,8 +16,48 @@ WEB = os.path.join(CARPETA, "web")
 HOSTS_PERMITIDOS = ("127.0.0.1", "localhost")
 
 
+class Puerta:
+    """El servidor que se puede rehacer sin cerrar la ventana: al agregar, renombrar o quitar una luz, o
+    al pasar de las luces de ejemplo a las propias, se arma la app de nuevo y toma el lugar de la anterior.
+
+    cambiable: False con --demo (siempre luces de ejemplo). al_crear(app, demo): se llama con cada app nueva."""
+
+    def __init__(self, demo=False, cambiable=True, al_crear=None, volver_tarde=False, **opciones):
+        self.cambiable, self._al_crear, self._opciones = cambiable, al_crear, {"volver_tarde": volver_tarde, **opciones}
+        self._candado = threading.Lock()
+        self.app = None
+        self._armar(demo)
+
+    def _armar(self, demo):
+        opciones = {**self._opciones, "volver_tarde": self._opciones["volver_tarde"] and not demo}
+        if self.app is not None:
+            opciones["token"] = self.app.config["TOKEN"]
+        nueva = crear_app(demo=demo, puerta=self, **opciones)
+        nueva.demo = demo
+        if self._al_crear:
+            self._al_crear(nueva, demo)
+        if self.app is not None:
+            for k in ("ULTIMO_LATIDO", "VINCULO_VISTO"):
+                nueva.config[k] = self.app.config[k]
+            if nueva.avisos is not None and self.app.avisos is not None:
+                nueva.avisos.conocer(self.app.avisos)
+        self.app = nueva
+
+    def rehacer(self, demo=None):
+        with self._candado:
+            vieja = self.app
+            vieja.cerrar()
+            # Lo que se armó con la lista de luces anterior se carga de nuevo
+            for nombre in ("luces_lib", "grupos", "moods"):
+                sys.modules.pop(nombre, None)
+            self._armar(vieja.demo if demo is None else demo)
+
+    def __call__(self, entorno, empezar):
+        return self.app(entorno, empezar)
+
+
 def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None, volver_tarde=False,
-              vinculo=None, avisos=None):
+              vinculo=None, avisos=None, puerta=None):
     if demo:
         # grupos.py importa de luces_lib: en demo, que use las luces simuladas
         # (no se lee devices.json ni se manda nada a la red)
@@ -127,6 +167,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         return resp
+
+    # Cuando otra app toma el lugar de esta (Puerta), sus hilos de fondo terminan
+    CERRADA = threading.Event()
 
     # ---------- utilidades ----------
 
@@ -2242,8 +2285,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     if auto_reactivar:
         def vigilar():
-            while True:
-                time.sleep(30)
+            while not CERRADA.wait(30):
                 volver_pendientes()
 
         threading.Thread(target=vigilar, daemon=True, name="reactivar-solo").start()
@@ -2678,7 +2720,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 pass
             finally:
                 CANDADO_PROG.release()
-        return {"moods": los_moods, "grupos": los_grupos, "programaciones": las_prog, "orden": list(orden.lista)}
+        return {"moods": los_moods, "grupos": los_grupos, "programaciones": las_prog, "orden": list(orden.lista),
+                "renombres": copy.deepcopy(luces_lib.leer_lista()["renombres"]) if puerta is not None and not demo else None}
 
     def escribir_compartido(seccion, valor, esperado):
         valor = copy.deepcopy(valor)
@@ -2689,6 +2732,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 return programaciones.reemplazar(ruta_programaciones, valor, esperado)
             finally:
                 CANDADO_PROG.release()
+        if seccion == "renombres":
+            return recibir_renombres(valor)
         if seccion == "orden":
             if orden.lista != esperado:
                 return False
@@ -2731,18 +2776,24 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         lambda: (el_vinculo.datos or {}).get("clave"), llego_aviso, a_la_vista, **(avisos or {}))
 
     def seguir_vinculo():
-        while True:
+        while not CERRADA.is_set():
             # Preguntar seguido no gasta cupo: si no cambió nada, GitHub no lo cuenta
             HAY_QUE_SINCRONIZAR.wait(15 if el_vinculo.error else 3)
             HAY_QUE_SINCRONIZAR.clear()
-            if a_la_vista():
+            if a_la_vista() and not CERRADA.is_set():
                 antes, subidas = el_vinculo.cambios, el_vinculo.subidas
-                el_vinculo.sincronizar()
+                if el_vinculo.sincronizar():
+                    try:
+                        emparejar_nombres()
+                    except Exception:
+                        pass  # ocupada o un archivo que no se pudo guardar: queda para la próxima vuelta
                 if el_vinculo.subidas != subidas:
                     los_avisos.mandar(modulo_avisos.DATOS)
                 if el_vinculo.cambios != antes:
                     with NOVEDAD:
                         NOVEDAD.notify_all()
+                if REHACER.is_set():
+                    puerta.rehacer()  # llegó un cambio de nombre: la app se arma con el nuevo
 
     app.config["VINCULO_VISTO"] = None
     if el_vinculo is not None and auto_reactivar:
@@ -2753,7 +2804,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     @app.after_request
     def avisar_cambio(resp):
         if (request.method == "POST" and resp.status_code == 200 and request.path.startswith("/api/")
-                and (request.path == "/api/orden" or re.match(r"/api/(moods|grupos|programaciones)/(?!aplicar|accion)", request.path))):
+                and (request.path == "/api/orden" or re.match(r"/api/(moods|grupos|programaciones|mis-luces)/(?!aplicar|accion)", request.path))):
             HAY_QUE_SINCRONIZAR.set()
         if (los_avisos is not None and request.method == "POST" and resp.status_code == 200
                 and re.fullmatch(r"/api/(luces/\d+/[a-z]+|grupos/accion|moods/aplicar|deshacer)", request.path)):
@@ -2762,13 +2813,13 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     def vista_vinculo():
         if el_vinculo is None:
-            return jsonify(disponible=False)
-        return jsonify(**el_vinculo.vista(), celular=EN_CELULAR, luces=LUCES_AFUERA["cambios"], marca=marca_vinculo())
+            return jsonify(disponible=False, arranque=ARRANQUE)
+        return jsonify(**el_vinculo.vista(), arranque=ARRANQUE, celular=EN_CELULAR, luces=LUCES_AFUERA["cambios"], marca=marca_vinculo())
 
     def marca_vinculo():
         """Cambia cuando la pantalla tiene algo nuevo para mostrar."""
         v = el_vinculo.vista()
-        return "|".join(map(str, (v["cambios"], LUCES_AFUERA["cambios"], v["vinculado"], bool(v["pedido"]), v["error"])))
+        return "|".join(map(str, (ARRANQUE, v["cambios"], LUCES_AFUERA["cambios"], v["vinculado"], bool(v["pedido"]), v["error"])))
 
     @app.get("/api/vinculo")
     def ver_vinculo():
@@ -2779,7 +2830,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             # Se contesta recién cuando hay algo nuevo (o a los 15 segundos): la pantalla se entera en el momento
             hasta = time.monotonic() + 15
             with NOVEDAD:
-                while marca_vinculo() == request.args["marca"] and time.monotonic() < hasta:
+                while not CERRADA.is_set() and marca_vinculo() == request.args["marca"] and time.monotonic() < hasta:
                     NOVEDAD.wait(0.5)
         return vista_vinculo()
 
@@ -2798,6 +2849,304 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         except OSError:
             return error("No se pudo cambiar el vínculo", 500)
         return vista_vinculo()
+
+    # ---------- mis luces: agregar, renombrar y quitar ----------
+
+    import lista_luces
+    ARRANQUE = secrets.token_hex(4)  # la pantalla se recarga sola si la app se rehízo
+    REHACER = threading.Event()
+    CANDADO_LISTA = threading.Lock()
+    HALLADAS = {}  # lo de la última búsqueda: clave al azar → {ip, mac, modelo}. La IP no va a la pantalla
+
+    def cerrar():
+        CERRADA.set()
+        HAY_QUE_SINCRONIZAR.set()
+        if los_avisos is not None:
+            los_avisos.terminar()
+        with NOVEDAD:
+            NOVEDAD.notify_all()
+
+    app.cerrar = cerrar
+
+    class Ocupada(Exception):
+        pass
+
+    def usan(nombre):
+        """¿Algún mood o grupo menciona esa luz?"""
+        return any(nombre in m["luces"] for m in moods.lista) or any(nombre in g["luces"] for g in grupos.lista)
+
+    def renombrar_en_todo(de, a):
+        """Cambia el nombre en todos los archivos. Si uno falla, vuelve los anteriores atrás."""
+        def en_moods(de, a):
+            with CANDADO_MOODS:
+                suyos = [m for m in moods.lista if de in m["luces"]]
+                for m in suyos:
+                    estado = m["luces"].pop(de)
+                    m["luces"].setdefault(a, estado)
+                if suyos:
+                    moods.guardar()
+
+        def en_grupos(de, a):
+            with CANDADO_GRUPOS:
+                suyos = [g for g in grupos.lista if de in g["luces"]]
+                for g in suyos:
+                    g["luces"] = list(dict.fromkeys(a if n == de else n for n in g["luces"]))
+                if suyos:
+                    grupos.guardar()
+
+        def en_orden(de, a):
+            if de in orden.lista:
+                orden.guardar([a if n == de else n for n in orden.lista])
+
+        # Se espera a que la luz termine lo que está haciendo
+        tomados = []
+        try:
+            for c in (CANDADO_PROG, CANDADOS.get(de), CANDADOS_NUBE.get(de)):
+                if c is not None:
+                    if not c.acquire(timeout=5):
+                        raise Ocupada()
+                    tomados.append(c)
+            hechos = []
+            try:
+                for paso in (en_moods, en_grupos, en_orden, lambda d, x: programaciones.renombrar(ruta_programaciones, d, x),
+                             lambda d, x: pausados.renombrar(ruta_pausados, d, x),
+                             lambda d, x: pausas_tuya.renombrar(ruta_pausas_tuya, d, x), respaldos.renombrar):
+                    hechos.append(paso)
+                    paso(de, a)
+            except Exception:
+                for paso in reversed(hechos):
+                    try:
+                        paso(a, de)
+                    except Exception:
+                        pass
+                raise
+        finally:
+            for c in reversed(tomados):
+                c.release()
+
+    def misma_magic(a, b):
+        ip = lambda f: luces_lib.leer_config("magic_ip")[0] if f.get("config") else f.get("ip")
+        return a["tipo"] == b["tipo"] == "magic" and (bool(a.get("mac")) and a.get("mac") == b.get("mac") or ip(a) == ip(b))
+
+    def recibir_renombres(valor):
+        """Los cambios de nombre hechos en el otro equipo. False: ahora no se puede, se reintenta."""
+        if not lista_luces.renombres_validos(valor):
+            raise ValueError("Cambios de nombre inválidos")
+        with CANDADO_LISTA:
+            lista = luces_lib.leer_lista()
+            sabidos, propias = {r["id"] for r in lista["renombres"]}, {f["id"] for f in lista["luces"]}
+            for r in valor:
+                if r["id"] in sabidos:
+                    continue
+                if r.get("luz") in propias:  # de esas se ocupa emparejar_nombres
+                    lista["renombres"].append(r)
+                    lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+                    continue
+                # Una agregada por separado en cada equipo: solo se la conoce por el nombre
+                ficha = next((f for f in lista["luces"] if f["nombre"] == r["de"]), None)
+                # ¿La misma Magic Home estaba también con el nombre nuevo? Queda una sola
+                doble = next((f for f in lista["luces"] if f is not ficha and f["nombre"].lower() == r["a"].lower()), None)
+                if ficha is not None and doble is not None and misma_magic(ficha, doble):
+                    lista["luces"].remove(doble)
+                if ficha is not None and not any(f["nombre"].lower() == r["a"].lower() and f is not ficha for f in lista["luces"]):
+                    try:
+                        renombrar_en_todo(r["de"], r["a"])
+                    except Ocupada:
+                        return False
+                    ficha["nombre"] = r["a"]
+                    REHACER.set()
+                lista["renombres"].append(r)
+                lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        return True
+
+    def emparejar_nombres():
+        """Cada luz queda con el nombre del último cambio, aunque acá se llamara de otra manera. Se mira en
+        cada vuelta del vínculo: si ahora no se puede, sale en otra."""
+        if puerta is None or demo or not CANDADO_LISTA.acquire(blocking=False):
+            return
+        try:
+            lista = luces_lib.leer_lista()
+            for ficha in list(lista["luces"]):
+                a = lista_luces.nombre_final(ficha, lista["renombres"])
+                if a is None:
+                    continue
+                if ficha.get("quitada"):  # si está agregada otra vez, es esa la que se usa
+                    ficha = next((f for f in lista["luces"] if not f.get("quitada") and misma_magic(f, ficha)), ficha)
+                if ficha["nombre"] == a:
+                    continue
+                for otra in [f for f in lista["luces"] if f is not ficha and f["nombre"].lower() == a.lower()]:
+                    if misma_magic(ficha, otra):
+                        lista["luces"].remove(otra)
+                    elif otra.get("quitada"):
+                        otra["nombre"] = f"{a} {otra['id'][:4]}"
+                    else:
+                        break  # otra luz usa ese nombre
+                else:
+                    renombrar_en_todo(ficha["nombre"], a)
+                    ficha["nombre"] = a
+                    lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+                    REHACER.set()
+        finally:
+            CANDADO_LISTA.release()
+
+    def vista_mis_luces():
+        if demo or puerta is None:
+            return {"ejemplo": demo, "cambiable": puerta is not None and puerta.cambiable, "luces": [], "sugeridos": []}
+        fichas = luces_lib.leer_lista()["luces"]
+        nombres_f = {f["nombre"] for f in fichas if not f.get("quitada")}
+        mencionadas = dict.fromkeys(n for x in (*moods.lista, *grupos.lista) for n in x["luces"])
+        return {"ejemplo": False, "cambiable": True, "sugeridos": [n for n in mencionadas if n not in nombres_f][:6],
+                "luces": [{"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"], "quitada": bool(f.get("quitada"))} for f in fichas]}
+
+    @app.get("/api/mis-luces")
+    def ver_mis_luces():
+        try:
+            return jsonify(**vista_mis_luces())
+        except lista_luces.ListaIlegible as e:
+            return error(str(e), 500)
+
+    @app.post("/api/mis-luces/<que>")
+    def cambiar_mis_luces(que):
+        datos = request.get_json(silent=True) or {}
+        if puerta is None or not puerta.cambiable or demo != (que == "propias"):
+            return error("Con las luces de ejemplo no se puede.", 400)
+        if que not in ("propias", "ejemplo", "buscar", "probar", "agregar", "renombrar", "quitar"):
+            return error("Orden desconocida", 404)
+        if not CANDADO_LISTA.acquire(blocking=False):
+            return error("Esperá a que termine lo anterior.", 409)
+        try:
+            return ACCIONES_LISTA[que](datos)
+        except (ValueError, programaciones.ProgramacionesIlegibles, pausados.PausadosIlegibles, pausas_tuya.PausasIlegibles) as e:
+            return error(str(e), 400)
+        except Ocupada:
+            return error("La luz está ocupada. Probá en un momento.", 409)
+        except lista_luces.ListaIlegible as e:
+            return error(str(e), 500)
+        except OSError:
+            return error("No se pudo guardar el cambio.", 500)
+        finally:
+            CANDADO_LISTA.release()
+
+    def ml_propias(datos):
+        import grupos as modulo_grupos
+        archivo = lista_luces.ruta(modulo_grupos.CARPETA)
+        if not lista_luces.hay(modulo_grupos.CARPETA):
+            lista_luces.escribir(archivo, {"luces": [], "renombres": []})
+        puerta.rehacer(demo=False)
+        return jsonify(ok=True)
+
+    def ml_ejemplo(datos):
+        if luces_lib.leer_lista()["luces"] or os.path.exists(luces_lib.ARCHIVO_DEVICES):
+            raise ValueError("Ya tenés luces propias.")
+        if os.path.exists(luces_lib.ARCHIVO_LUCES):
+            os.remove(luces_lib.ARCHIVO_LUCES)
+        puerta.rehacer(demo=True)
+        return jsonify(ok=True)
+
+    def ml_buscar(datos):
+        try:
+            halladas = lista_luces.buscar_magic(conocidas=[luz.ip for luz in LUCES if getattr(luz, "ip", None)])
+        except OSError:
+            return error("No se pudo buscar en la wifi. ¿Está conectada?", 502)
+        lista = luces_lib.leer_lista()
+        juntas, cambio = lista_luces.reconocer(halladas, lista["luces"], luces_lib.leer_config("magic_ip")[0])
+        if cambio:
+            lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        HALLADAS.clear()
+        salida = []
+        for h, ficha in juntas:
+            clave = secrets.token_hex(6)
+            HALLADAS[clave] = h
+            salida.append({"clave": clave, "modelo": h["modelo"],
+                           "ya": ficha["nombre"] if ficha and not ficha.get("quitada") else None})
+        # Si una luz conocida cambió de dirección, la app ya abierta tiene que usar la nueva
+        nuevas = {f["id"]: f["ip"] for f in lista["luces"] if f["tipo"] == "magic" and f.get("ip")}
+        for luz in LUCES:
+            if getattr(luz, "ficha", None) in nuevas:
+                luz.ip = nuevas[luz.ficha]
+        return jsonify(halladas=salida)
+
+    def hallada(datos):
+        h = HALLADAS.get(datos.get("clave"))
+        if h is None:
+            raise ValueError("Buscá las luces de nuevo.")
+        return h
+
+    def ml_probar(datos):
+        try:
+            luces_lib.LuzMagic("", hallada(datos)["ip"]).parpadear()
+        except NoResponde:
+            return error("La luz no contestó.", 503)
+        return jsonify(ok=True)
+
+    def ml_agregar(datos):
+        lista = luces_lib.leer_lista()
+        fichas = lista["luces"]
+        if datos.get("id"):  # una que se había quitado
+            ficha = next((f for f in fichas if f["id"] == datos["id"] and f.get("quitada")), None)
+            if ficha is None:
+                raise ValueError("Esa luz ya no está.")
+            ficha.pop("quitada")
+        else:
+            h = hallada(datos)
+            ficha = lista_luces.reconocer([h], fichas, luces_lib.leer_config("magic_ip")[0])[0][0][1]
+            if ficha is not None and not ficha.get("quitada"):
+                raise ValueError(f"Ya está: es «{ficha['nombre']}».")
+            nombre = lista_luces.revisar_nombre(datos.get("nombre"), fichas, ficha and ficha["id"])
+            try:
+                if not luces_lib.LuzMagic(nombre, h["ip"]).sondear()["color"]:
+                    raise ValueError("Esa luz no maneja colores: por ahora la app solo usa las que sí.")
+            except NoResponde:
+                return error("La luz no contestó. Fijate que esté enchufada y probá de nuevo.", 503)
+            if ficha is not None:
+                fichas.remove(ficha)
+            fichas.append({"id": ficha["id"] if ficha else lista_luces.nuevo_id(), "nombre": nombre, "tipo": "magic",
+                           "ip": h["ip"], "mac": h["mac"]})
+        lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        puerta.rehacer()
+        return jsonify(ok=True)
+
+    def la_ficha(datos, lista):
+        ficha = next((f for f in lista["luces"] if f["id"] == datos.get("id") and not f.get("quitada")), None)
+        if ficha is None:
+            raise ValueError("Esa luz ya no está.")
+        return ficha
+
+    def ml_renombrar(datos):
+        lista = luces_lib.leer_lista()
+        ficha = la_ficha(datos, lista)
+        de, a = ficha["nombre"], lista_luces.revisar_nombre(datos.get("nombre"), lista["luces"], ficha["id"])
+        if a == de:
+            return jsonify(ok=True)
+        if usan(a):
+            raise ValueError(f"Hay moods o grupos con una luz «{a}» que no está en la lista: elegí otro nombre.")
+        cambio = lista_luces.nuevo_renombre(ficha, a)
+        renombrar_en_todo(de, a)
+        ficha["nombre"] = a
+        lista["renombres"].append(cambio)
+        try:
+            lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        except OSError:
+            renombrar_en_todo(a, de)
+            raise
+        puerta.rehacer()
+        return jsonify(ok=True)
+
+    def ml_quitar(datos):
+        lista = luces_lib.leer_lista()
+        ficha = la_ficha(datos, lista)
+        n = ficha["nombre"]
+        if any(p["luz"] == n for e in programaciones.leer(ruta_programaciones) for p in e["piezas"]):
+            raise ValueError(f"«{n}» está en una programación de varias luces: sacala de ahí primero.")
+        if pausados.de_luz(ruta_pausados, n)[1] or any(e["luz"] == n for e in pausas_tuya.leer(ruta_pausas_tuya)):
+            raise ValueError(f"«{n}» tiene horarios apagados en la app: prendelos primero.")
+        ficha["quitada"] = True
+        lista_luces.escribir(luces_lib.ARCHIVO_LUCES, lista)
+        puerta.rehacer()
+        return jsonify(ok=True)
+
+    ACCIONES_LISTA = {"propias": ml_propias, "ejemplo": ml_ejemplo, "buscar": ml_buscar, "probar": ml_probar,
+                         "agregar": ml_agregar, "renombrar": ml_renombrar, "quitar": ml_quitar}
 
     # ---------- deshacer ----------
 

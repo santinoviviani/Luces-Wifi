@@ -142,3 +142,27 @@ def listar(luz, carpeta=None, maximo=20):
         return (r["nombre"][:19], mtime, r["nombre"])
     encontrados.sort(key=orden, reverse=True)
     return len(encontrados), encontrados[:maximo]
+
+
+def renombrar(de, a, carpeta=None):
+    """Una luz cambió de nombre: sus respaldos pasan a ser de `a`. Los dañados quedan como están."""
+    carpeta = carpeta or CARPETA
+    if not os.path.isdir(carpeta):
+        return
+    for nombre in os.listdir(carpeta):
+        if not _NOMBRE_VALIDO.match(nombre):
+            continue
+        ruta = os.path.join(carpeta, nombre)
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                datos = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(datos, dict) or datos.get("luz") != de:
+            continue
+        datos["luz"], cuando = a, os.stat(ruta)
+        fd, temporal = tempfile.mkstemp(dir=carpeta, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(datos, f, ensure_ascii=False, indent=2)
+        os.utime(temporal, ns=(cuando.st_atime_ns, cuando.st_mtime_ns))  # el orden sale de la fecha
+        os.replace(temporal, ruta)

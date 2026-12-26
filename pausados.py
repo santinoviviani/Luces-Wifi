@@ -137,6 +137,17 @@ def actualizar(ruta, id_, campos):
         return False
 
 
+def renombrar(ruta, de, a):
+    """Una luz cambió de nombre."""
+    with _CANDADO:
+        _, lista = leer(ruta)
+        suyos = [e for e in lista if e["luz"] == de]
+        for e in suyos:
+            e["luz"] = a
+        if suyos:
+            _escribir(ruta, lista)
+
+
 def buscar(ruta, luz, id_):
     _, lista = leer(ruta)
     for e in lista:

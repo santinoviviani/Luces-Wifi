@@ -717,7 +717,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 @starting-style { .dialogo[open]::backdrop { opacity: 0; } }
 .campo { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
 .campo span, .campo legend { padding: 0 2px; font-size: 13px; font-weight: 500; color: var(--tenue); }
-.campo input[type="text"] {
+.campo input[type="text"], .mi-luz input {
   padding: 11px 14px;
   border: 0;
   border-radius: 12px;
@@ -726,7 +726,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   font: inherit;
   font-size: 16px;
 }
-.campo input[type="text"]:focus { outline: 2px solid var(--acento); border-color: transparent; }
+.campo input[type="text"]:focus, .mi-luz input:focus { outline: 2px solid var(--acento); border-color: transparent; }
 .casillas { display: grid; gap: 4px; margin-top: 8px; }
 .casilla {
   display: flex;
@@ -836,6 +836,19 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   transition: background var(--rapido), transform var(--rapido), opacity var(--medio), color var(--medio);
 }
 .boton-barra.con-error { color: var(--rojo, #ff6961); }
+.sin-luces { margin-bottom: 16px; padding: 16px; }
+.sin-luces p { margin: 0 0 12px; }
+.sin-luces .botones { justify-content: flex-start; }
+#abrir-mis-luces[hidden], .sin-luces[hidden], .sin-luces [hidden] { display: none; }
+.mis-luces { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0; }
+.mis-luces:empty { display: none; }
+.mi-luz { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--relleno); }
+.mi-luz-fila { display: flex; align-items: center; gap: 8px; }
+.mi-luz > div.mi-luz-fila:last-child:not(:first-child) { flex-wrap: wrap; }
+.mi-luz-fila > .nombre { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mi-luz small { display: block; color: var(--tenue); }
+.mi-luz input { flex: 1; min-width: 0; }
+.mi-luz .boton { padding: 7px 12px; }
 .vinculo-codigo { display: block; margin: 6px 0 14px; text-align: center; font-size: 34px; font-weight: 700;
   letter-spacing: 4px; font-variant-numeric: tabular-nums; user-select: all; -webkit-user-select: all; }
 .boton-barra svg { width: 18px; height: 18px; stroke-width: 2.4; }

@@ -3,7 +3,8 @@
 ### Probala: [Windows (.exe)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.exe) · [Android (.apk)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.apk)
 
 Es un solo archivo: se baja y se abre, sin instalar nada más. Arranca con luces simuladas; para usar
-las tuyas hay que [cargar sus claves](#instalación-en-la-compu). Windows y Android avisan que es de
+las tuyas, tocá «Usar las mías»: las Magic Home se buscan solas en la WiFi; las de SmartLife todavía
+piden [cargar sus claves](#instalación-en-la-compu). Windows y Android avisan que es de
 origen desconocido: en Windows, «Más información» y «Ejecutar de todas formas»; en Android,
 permitir instalar desde el navegador. Hace falta Windows con Edge, o Android 8 o más de 64 bits.
 
@@ -179,16 +180,18 @@ todo lo demás anda igual.
 
 ### 5. Qué luces usa la app
 
-La lista está al final de `luces_lib.py` (`LUCES`). Cada luz Tuya lleva el nombre
-que se ve en la app, el `name` de `devices.json`, la versión de protocolo (3.3 o
-3.4), si tiene modo blanco y si tiene planes de sueño y despertar. Con otras luces hay
-que cambiar esa lista.
+Las Magic Home con color se agregan desde la app: el «+» al lado de «Luces» las busca en la WiFi. Ahí
+también se cambia el nombre de cualquier luz o se quita. La lista queda en `luces.json` (no se sube).
+
+Las Tuya, por ahora, no: las que usa la app están en `_lista_de_antes`, al final de `luces_lib.py`. Cada
+una lleva el nombre que se ve, el `name` de `devices.json`, la versión de protocolo (3.3 o 3.4) y si
+tiene modo blanco y planes. Con otras luces hay que cambiar esa lista antes de tocar nada en la app.
 
 Una luz que otra persona te compartió en SmartLife no aparece en el asistente de tinytuya.
 `python tools/agregar_living.py "Nombre en SmartLife"` la busca y la suma a `devices.json`.
 
-Conviene reservar en el router una IP fija para cada luz: si cambia, hay que
-actualizar `devices.json` o `config_local.json`.
+Conviene reservar en el router una IP fija para cada luz. Si cambia la de una Magic Home, buscar de nuevo
+desde la app la corrige; si es una Tuya, hay que actualizar `devices.json`.
 
 ### Con el `.exe`
 
@@ -277,6 +280,7 @@ los moods y las programaciones del celular.
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
 - `grupos.py`, `moods.py`, `orden.py`: grupos, moods y en qué orden se ven.
+- `lista_luces.py`: qué luces hay, y la búsqueda de las Magic Home.
 - `vinculo.py`: mantiene todo eso igual en la compu y el celular, cifrado en una nota de GitHub.
 - `avisos.py`: en la misma WiFi, le avisa al otro equipo en el momento que algo cambió.
 - `horarios.py`, `pausados.py`: horarios de la Magic Home y los que están pausados.
@@ -333,8 +337,8 @@ los moods y las programaciones del celular.
 - Los horarios comunes de las Tuya prenden la luz como estaba: el color solo se puede
   elegir con fade.
 - Las rutinas de SmartLife no aparecen: solo los horarios y planes de cada luz.
-- Si cambiás una luz desde otra app (SmartLife, Magic Home), Hi-lights no se entera
-  hasta volver a leerla. Deshacer vuelve al último estado que la app conocía.
+- Si cambiás una luz desde otra app (SmartLife, Magic Home), en casa Hi-lights lo ve en unos
+  segundos; afuera, al volver a abrirla. Deshacer vuelve al último estado que la app conocía.
 - Si una luz está en un efecto (por ejemplo, la Magic Home), no informa su color ni
   su brillo: se puede prender y apagar, pero no se puede guardar en un mood, y
   Deshacer solo la vuelve a prendida o apagada.

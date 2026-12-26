@@ -2,6 +2,7 @@ import asyncio, colorsys, json, math, os, re, socket, time
 
 import tinytuya
 
+import lista_luces
 from horarios import MODOS_CON_BLANCO, HorariosIlegibles
 from horarios_tuya import ErrorNube
 
@@ -10,6 +11,7 @@ CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__
 ARCHIVO_DEVICES = os.path.join(CARPETA, "devices.json")
 # Datos de esta casa que no van al repo (está en el .gitignore). Modelo: config_local.example.json
 ARCHIVO_CONFIG = os.path.join(CARPETA, "config_local.json")
+ARCHIVO_LUCES = lista_luces.ruta(CARPETA)
 
 CLAVES_TUYA = ("20", "21", "22", "23", "24")
 
@@ -168,6 +170,35 @@ class LuzMagic:
             return asyncio.run(con_limite())
         except Exception:
             raise NoResponde()
+
+    def sondear(self):
+        """Se conecta y solo lee: {"modelo", "color": si maneja colores}. NoResponde si no contesta."""
+        from flux_led.aio import AIOWifiLedBulb
+
+        async def hacer():
+            luz = AIOWifiLedBulb(self.ip)
+            try:
+                await luz.async_setup(lambda *a: None)
+                return {"modelo": str(luz.model or ""), "color": any("RGB" in m or m == "ADDRESSABLE" for m in luz.color_modes)}
+            finally:
+                await luz.async_stop()
+
+        async def con_limite():
+            return await asyncio.wait_for(hacer(), 8)
+
+        try:
+            return asyncio.run(con_limite())
+        except Exception:
+            raise NoResponde()
+
+    def parpadear(self):
+        """Cambia un momento entre prendida y apagada, para reconocerla, y la deja como estaba."""
+        prendida = self.leer_controles()["encendida"]
+        try:
+            self.apagar() if prendida else self.encender()
+            time.sleep(1.2)
+        finally:
+            self.encender() if prendida else self.apagar()
 
     def encender(self):
         self._comando("prender")
@@ -716,13 +747,38 @@ class LuzTuya:
                 pass
 
 
-LUCES = [
-    LuzMagic("Cama", *leer_config("magic_ip")),
-    LuzTuya("Velador", "velador", 3.4, blanco=True, planes=True),
-    LuzTuya("Techo", "Smart Music Strip Light", 3.3),
-]
-try:
-    # Compartida desde otra cuenta: está solo si se corrió agregar_living.py
-    LUCES.append(LuzTuya("Living", "Living", None, blanco=True, planes=True))
-except StopIteration:
-    pass
+# ---------- la lista de luces ----------
+
+def _lista_de_antes():
+    """Las de cuando la lista estaba acá (con devices.json y config_local.json). Vale hasta que se
+    cambie algo desde la pantalla: ahí se guarda en luces.json."""
+    if not os.path.exists(ARCHIVO_DEVICES):
+        return []
+    with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
+        hay = {d.get("name") for d in json.load(f)}
+    return [{"id": "cama", "nombre": "Cama", "tipo": "magic", "config": True}] + [
+        {"id": n.lower(), "nombre": n, "tipo": "tuya", "en_devices": en, "version": v, "blanco": blanco, "planes": blanco}
+        for n, en, v, blanco in (("Velador", "velador", 3.4, True), ("Techo", "Smart Music Strip Light", 3.3, False),
+                                 ("Living", "Living", None, True))  # Living: la suma tools/agregar_living.py
+        if en in hay]
+
+
+def _armar(f):
+    """La luz de una ficha, o None si es una Tuya que ya no está en devices.json."""
+    if f["tipo"] == "magic":
+        luz = LuzMagic(f["nombre"], *(leer_config("magic_ip") if f.get("config") else (f["ip"],)))
+    else:
+        try:
+            luz = LuzTuya(f["nombre"], f["en_devices"], f.get("version"), blanco=bool(f.get("blanco")), planes=bool(f.get("planes")))
+        except (OSError, StopIteration):
+            return None
+    luz.ficha = f["id"]
+    return luz
+
+
+def leer_lista():
+    """Las fichas y los renombres, como los guarda lista_luces.py."""
+    return lista_luces.leer(ARCHIVO_LUCES) or {"luces": _lista_de_antes(), "renombres": []}
+
+
+LUCES = [luz for luz in (_armar(f) for f in leer_lista()["luces"] if not f.get("quitada")) if luz is not None]

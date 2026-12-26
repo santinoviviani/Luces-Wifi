@@ -49,7 +49,19 @@
 
     <div class="contenido">
     <section class="seccion-luces" aria-labelledby="t-luces">
-      <div class="titulo-seccion"><h2 id="t-luces" class="titulo-grande">Luces</h2></div>
+      <div class="titulo-seccion"><h2 id="t-luces" class="titulo-grande">Luces</h2>
+        <button class="redondo" id="abrir-mis-luces" aria-label="Agregar o cambiar luces" title="Agregar o cambiar luces" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      <!-- Con las luces de ejemplo, o sin ninguna todavía -->
+      <div id="sin-luces" class="tarjeta sin-luces" hidden>
+        <p id="sin-luces-texto"></p>
+        <div class="botones">
+          <button type="button" id="ver-ejemplo" class="boton">Ver las de ejemplo</button>
+          <button type="button" id="usar-propias" class="boton principal"></button>
+        </div>
+      </div>
       <div id="luces" class="grilla">
         <!-- El comedero (nube de Tuya), después de las luces: aparece solo si hay uno en la cuenta.
              Tocar: cuántas porciones. Flechita: última comida y batería. Mantener apretado: las programadas -->
@@ -316,6 +328,18 @@
   </dialog>
 
   <!-- Dar de comer: cuántas porciones. «Servir» es la confirmación -->
+  <!-- Agregar, renombrar y quitar luces (lista_luces.py) -->
+  <dialog id="dialogo-mis-luces" class="dialogo" aria-labelledby="mis-luces-titulo">
+    <h3 id="mis-luces-titulo">Mis luces</h3>
+    <div id="mis-luces-lista" class="mis-luces"></div>
+    <button type="button" id="mis-luces-buscar" class="boton principal">Buscar Magic Home en la wifi</button>
+    <div id="mis-luces-halladas" class="mis-luces"></div>
+    <p id="mis-luces-nota" class="tenue" role="status"></p>
+    <p id="mis-luces-vinculo" class="tenue"></p>
+    <p id="mis-luces-error" class="error" role="alert"></p>
+    <div class="botones"><span class="espacio"></span><button type="button" id="mis-luces-cerrar" class="boton">Cerrar</button></div>
+  </dialog>
+
   <!-- Vincular la compu y el celular (vinculo.py) -->
   <dialog id="dialogo-vinculo" class="dialogo" aria-labelledby="vinculo-titulo">
     <h3 id="vinculo-titulo"></h3>

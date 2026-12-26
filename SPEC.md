@@ -183,6 +183,17 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Mis luces (0.29; probado con Magic Home falsas)
+- La lista de luces está en luces.json (`lista_luces.py`). Mientras no se cambie nada desde la pantalla, vale la de siempre (`_lista_de_antes` en luces_lib.py) y no se escribe nada.
+- «+» al lado de «Luces»: buscar las Magic Home en la wifi (solo las que manejan colores), hacer parpadear una para reconocerla (cambia un momento y vuelve a como estaba), agregarla con un nombre, renombrar cualquiera y quitarla. Una quitada se puede volver a agregar.
+- Renombrar cambia el nombre en moods, grupos, orden, programaciones, lo apagado en la app y los respaldos; si algo falla, vuelve todo atrás. Con el vínculo, el cambio de nombre llega al otro equipo, aunque ahí la luz tuviera otro nombre (0.29.2: cada cambio dice de qué luz es y cuándo fue; vale el último). Agregar y quitar, no: es de cada equipo.
+- Quitar no borra nada de la luz. No deja si está en una programación o tiene horarios apagados en la app.
+- Si una Magic Home cambió de IP, al buscar se corrige sola (la reconoce por su dirección fija).
+- La búsqueda le pregunta a cada dirección de la red de casa (0.29.1), además de «a todos»: con una VPN, Windows manda eso último por la VPN. La de config_local.json también se reconoce.
+- Sin luces propias se ven las de ejemplo, con «Usar las mías». `--demo` queda fija en las de ejemplo.
+- Cuando cambia la lista, `Puerta` (servidor.py) arma la app de nuevo sin cerrar la ventana, y la página se recarga.
+- El vínculo escribe la versión 2 solo si hay cambios de nombre: un equipo con la 0.28 avisa que hay que actualizarlo.
+
 ### Vínculo entre la compu y el celular (0.27; probado con un GitHub simulado)
 - Quedan iguales los moods, los grupos, las programaciones y el orden. Van en una nota secreta de GitHub, cifrados con una clave que GitHub no tiene. No van claves de las luces, IDs ni IPs.
 - Se vincula en la compu con un código que se escribe en github.com/login/device; el permiso alcanza solo a las notas. El celular lo recibe con el QR de `pasar_al_celular.py`, que en ese caso no pisa los moods ni los grupos del celular: se juntan.
