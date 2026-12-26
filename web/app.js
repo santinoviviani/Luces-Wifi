@@ -287,7 +287,7 @@ function vista(luz) {
 
 function estadoVisual(luz) {
   if (luz.estado === "consultando") return { clase: "consultando", texto: "Consultando…" };
-  if (luz.estado === "no-responde") return { clase: "no-responde", texto: "Sin respuesta" };
+  if (luz.estado === "no-responde") return { clase: "no-responde", texto: luz.lejos ? "Solo en casa" : "Sin respuesta" };
   if (luz.estado === "error") return { clase: "error", texto: "Error" };
   if (!luz.controles) return { clase: "consultando", texto: "Consultando…" };
   const c = vista(luz);
@@ -442,6 +442,7 @@ async function leerLuz(luz) {
     luz.pedido = {}; // vuelve al último valor real
     luz.estado = e.estado === 503 ? "no-responde" : luz.controles && e.estado === 409 ? "ok" : "error";
     luz.aviso = e.estado === 503 ? "" : e.message;
+    luz.lejos = e.message === "Solo en casa";
   }
   actualizar(luz);
 }
@@ -484,6 +485,7 @@ async function mandarOrdenLuz(luz, accion, datos) {
     luz.pedido = {}; // falló: vuelve al valor real
     if (e.estado === 503) {
       luz.estado = "no-responde";
+      luz.lejos = e.message === "Solo en casa";
     } else {
       luz.estado = luz.controles ? "ok" : "error";
       luz.aviso = e.message;
@@ -660,6 +662,10 @@ function htmlMood(m, i) {
 }
 
 function dibujarMoods() {
+  if (orden && orden.mood) {
+    pendientes.add("moods"); // se está moviendo uno: se redibuja al soltarlo
+    return;
+  }
   const texto = leyendoParaMood ? "Leyendo luces…" : "Guardar mood";
   const nuevo = `
     <div class="mood nuevo" data-etiqueta="${texto}">
@@ -1373,13 +1379,17 @@ function soltarApretado() {
 document.addEventListener("pointerdown", (e) => {
   soltarApretado();
   soltarSinAplicar = false;
-  const editar = e.button === 0 && edicionDe(e.target);
-  if (!editar) return;
-  apretado = { x: e.clientX, y: e.clientY, reloj: setTimeout(() => {
-    apretado = null;
+  if (e.button !== 0 || orden) return;
+  const editar = edicionDe(e.target), movible = movibleDe(e.target);
+  if (!editar && !movible) return;
+  const cumplir = () => {
+    if (gesto && gesto.activo) return; // está cambiando el brillo
     soltarSinAplicar = true; // al levantar el dedo no se aplica
-    if (!document.querySelector("dialog[open]")) editar();
-  }, APRETADO_MS) };
+    if (document.querySelector("dialog[open]")) return;
+    if (movible) levantar(movible, e, editar);
+    else editar();
+  };
+  apretado = { x: e.clientX, y: e.clientY, cumplir, reloj: setTimeout(() => { apretado = null; cumplir(); }, APRETADO_MS) };
 });
 document.addEventListener("pointermove", (e) => {
   if (apretado && Math.hypot(e.clientX - apretado.x, e.clientY - apretado.y) > 10) soltarApretado();
@@ -1394,6 +1404,14 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("contextmenu", (e) => {
   const editar = edicionDe(e.target);
+  if (e.pointerType === "touch" && (orden || movibleDe(e.target))) {
+    // El celular avisa así que se mantuvo apretado: puede llegar antes o después que nuestro reloj
+    e.preventDefault();
+    const antes = apretado;
+    soltarApretado();
+    if (antes) antes.cumplir();
+    return;
+  }
   if (!editar) return;
   e.preventDefault();
   soltarApretado();
@@ -1401,6 +1419,128 @@ document.addEventListener("contextmenu", (e) => {
   if (e.pointerType === "touch") soltarSinAplicar = true;
   editar();
 });
+
+// ---------- ordenar las luces y los moods ----------
+// Al mantener apretado, la tarjeta o el círculo se levanta y sigue al dedo; los demás le hacen
+// lugar. Si se suelta sin moverlo, abre lo de siempre (editar el mood, las comidas).
+
+const COMEDERO = "*comedero"; // como en orden.py
+let orden = null; // {el, caja, mood, id, x0, y0, dx, dy, x, y, movido, antes, editar}
+let ordenLuces = []; // nombres, como se guardó
+
+function movibleDe(el) {
+  if (el.closest("input, .flecha, .desplegable, .segmento")) return null;
+  return el.closest("#luces > .luz, #moods > [data-mood]");
+}
+
+// Dónde está el elemento sin contar su movimiento
+function lugarDe(el) {
+  const p = (el.offsetParent || document.body).getBoundingClientRect();
+  return { x: p.left + el.offsetLeft, y: p.top + el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+}
+
+const movibles = (o) => [...o.caja.children].filter((h) => !h.hidden && !h.matches(".nuevo"));
+
+function levantar(el, e, editar) {
+  const l = lugarDe(el);
+  gesto = null;
+  orden = { el, caja: el.parentElement, mood: el.dataset.mood !== undefined, id: e.pointerId, x0: e.clientX, y0: e.clientY,
+            x: e.clientX, y: e.clientY, dx: e.clientX - l.x, dy: e.clientY - l.y, movido: false, editar };
+  orden.antes = movibles(orden);
+  if (!orden.mood) arrastrando = el; // mientras tanto no se redibuja
+  ocultarEtiquetaMood();
+  el.classList.add("levantada");
+  try { el.setPointerCapture(e.pointerId); } catch { /* ya soltaste */ }
+  if (navigator.vibrate) navigator.vibrate(12);
+  requestAnimationFrame(seguirDedo);
+}
+
+// Los que cambian de lugar se deslizan
+function acomodar(o, mover) {
+  const otros = movibles(o).filter((h) => h !== o.el), antes = otros.map(lugarDe);
+  mover();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  otros.forEach((h, i) => {
+    const l = lugarDe(h), x = antes[i].x - l.x, y = antes[i].y - l.y;
+    if (x || y) h.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+  });
+}
+
+function seguirDedo() {
+  const o = orden;
+  if (!o) return;
+  if (o.movido) {
+    const borde = 70; // cerca del borde, la página acompaña
+    if (o.y < 56 + borde) scrollBy(0, -9);
+    else if (o.y > innerHeight - borde) scrollBy(0, 9);
+    const { w, h } = lugarDe(o.el), cx = o.x - o.dx + w / 2, cy = o.y - o.dy + h / 2;
+    const todos = movibles(o);
+    const otro = todos.find((t) => {
+      if (t === o.el) return false;
+      const l = lugarDe(t);
+      return cx > l.x && cx < l.x + l.w && cy > l.y && cy < l.y + l.h;
+    });
+    if (otro) acomodar(o, () => otro[todos.indexOf(o.el) < todos.indexOf(otro) ? "after" : "before"](o.el));
+    const l = lugarDe(o.el);
+    o.el.style.transform = `translate(${o.x - o.dx - l.x}px, ${o.y - o.dy - l.y}px) scale(1.05)`;
+  }
+  requestAnimationFrame(seguirDedo);
+}
+
+function soltarOrden(e, vale) {
+  if (!orden || e.pointerId !== orden.id) return;
+  const o = orden, desde = o.el.style.transform;
+  orden = null;
+  if (!vale) o.antes.forEach((h) => o.caja.insertBefore(h, o.caja.querySelector(":scope > .nuevo")));
+  o.el.classList.remove("levantada");
+  o.el.style.transform = "";
+  if (o.movido) o.el.animate([{ transform: desde }, { transform: "none" }], { duration: 180, easing: "ease-out" });
+  if (arrastrando === o.el) arrastrando = null;
+  const ahora = movibles(o);
+  if (vale && ahora.some((h, i) => h !== o.antes[i])) {
+    if (o.mood) {
+      moods = ahora.map((h) => moods[Number(h.dataset.mood)]);
+      dibujarMoods();
+      guardarOrden("/api/moods/ordenar", { nombres: moods.map((m) => m.nombre) });
+    } else {
+      ordenLuces = ahora.map(nombreTarjeta);
+      ordenarLuces();
+      guardarOrden("/api/orden", { luces: ordenLuces });
+    }
+  }
+  redibujarPendientes();
+  if (vale && !o.movido && o.editar) o.editar();
+}
+
+const nombreTarjeta = (el) => el.id === "comedero-caja" ? COMEDERO : luces.find((l) => l.id === Number(el.dataset.luz)).nombre;
+
+async function guardarOrden(ruta, datos) {
+  try {
+    await api(ruta, datos);
+  } catch {
+    resultadoMoods("No se pudo guardar el orden");
+  }
+}
+
+// Pone las tarjetas como se guardó. Las que no figuran quedan al final, y el comedero último
+function ordenarLuces() {
+  const lugar = (n) => { const i = ordenLuces.indexOf(n); return i < 0 ? ordenLuces.length + (n === COMEDERO) : i; };
+  luces.sort((a, b) => lugar(a.nombre) - lugar(b.nombre) || a.id - b.id);
+  const caja = document.getElementById("luces"), tarjetas = [...caja.querySelectorAll(":scope > .luz")];
+  const bien = [...tarjetas].sort((a, b) => lugar(nombreTarjeta(a)) - lugar(nombreTarjeta(b)) || Number(a.dataset.luz) - Number(b.dataset.luz));
+  if (bien.some((t, i) => t !== tarjetas[i])) caja.append(...bien);
+}
+
+document.addEventListener("pointermove", (e) => {
+  if (!orden || e.pointerId !== orden.id) return;
+  orden.x = e.clientX;
+  orden.y = e.clientY;
+  if (Math.hypot(orden.x - orden.x0, orden.y - orden.y0) > 8) orden.movido = true;
+});
+// Con algo levantado, el dedo no desplaza la página
+document.addEventListener("touchmove", (e) => { if (orden && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener("pointerup", (e) => soltarOrden(e, true));
+document.addEventListener("pointercancel", (e) => soltarOrden(e, false));
 
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-accion]");
@@ -1490,6 +1630,7 @@ document.addEventListener("pointerup", () => {
 function redibujarPendientes() {
   for (const p of pendientes) {
     if (p === "grupos") dibujarGrupos();
+    else if (p === "moods") dibujarMoods();
     else dibujarLuz(luces.find((l) => "luz:" + l.id === p));
   }
   pendientes.clear();
@@ -3642,9 +3783,10 @@ function preguntarPorciones() {
 }
 
 // Solo lee. Sin comedero en la cuenta (o sin claves de la nube), la sección no aparece
-async function leerComedero() {
-  if (comedero.ocupado) return;
-  comedero.ocupado = "Consultando…";
+async function leerComedero(callada = false) {
+  if (comedero.ocupado || comedero.leyendo) return;
+  comedero.leyendo = true;
+  if (!callada) comedero.ocupado = "Consultando…";
   dibujarComedero();
   try {
     comedero.datos = (await api("/api/comedero")).comedero;
@@ -3654,6 +3796,8 @@ async function leerComedero() {
     Object.assign(comedero, { nota: "No se pudo leer", mal: true });
     elCom("caja").hidden = false;
   }
+  comedero.leyendo = false;
+  if (callada && comedero.ocupado) return; // empezó a servir mientras tanto
   Object.assign(comedero, { ocupado: "", leido: Date.now() });
   dibujarComedero();
   if (comedero.datos) leerComidas();
@@ -4531,8 +4675,9 @@ function seguirProgramaciones() {
 // Relee sin mostrar «Consultando…». Si hay una orden en camino gana la orden, y si la luz no
 // contesta queda como estaba.
 async function releerCallada(luz) {
-  if (luz.estado === "consultando" || Object.keys(luz.pedido).length) return;
+  if (luz.releyendo || luz.estado === "consultando" || Object.keys(luz.pedido).length) return;
   const version = luz.version;
+  luz.releyendo = true;
   try {
     const r = await api(`/api/luces/${luz.id}`);
     if (luz.version !== version || !r.controles) return;
@@ -4541,10 +4686,48 @@ async function releerCallada(luz) {
     luz.estado = "ok";
     luz.aviso = "";
     actualizar(luz);
-  } catch {
+  } catch (e) {
     // se vuelve a intentar en la próxima relectura
+    const lejos = e.message === "Solo en casa";
+    if (luz.version === version && luz.estado === "no-responde" && luz.lejos !== lejos) {
+      luz.lejos = lejos;
+      dibujarLuz(luz);
+    }
+  } finally {
+    luz.releyendo = false;
   }
 }
+
+// Lo que no contesta se prueba de nuevo solo, cada vez más espaciado (cada intento puede ser un
+// pedido a la nube). Saber si volviste a casa es gratis: esas se miran seguido.
+const reintentos = { paso: 0, proximo: 0 };
+const sinContestar = (l) => l.estado === "no-responde" || l.estado === "error";
+
+function reintentar(yaMismo = false) {
+  if (yaMismo) Object.assign(reintentos, { paso: 0, proximo: 0 });
+  if (document.hidden) return;
+  luces.filter((l) => sinContestar(l) && l.lejos).forEach(releerCallada);
+  if (Date.now() < reintentos.proximo) return;
+  const otras = luces.filter((l) => sinContestar(l) && !l.lejos);
+  const plato = comedero.nota === "No se pudo leer" || (comedero.datos && !comedero.datos.conectado);
+  if (!otras.length && !plato) {
+    reintentos.paso = 0;
+    return;
+  }
+  reintentos.proximo = Date.now() + Math.min(300, 10 * 2 ** reintentos.paso++) * 1000;
+  otras.forEach(releerCallada);
+  if (plato) leerComedero(true);
+}
+
+// Al cambiar de red (prender la wifi, salir de casa) se prueba todo lo que no contestaba
+let relojRed;
+function cambioDeRed() {
+  clearTimeout(relojRed);
+  relojRed = setTimeout(() => reintentar(true), 1500); // que la red nueva termine de conectar
+}
+addEventListener("online", cambioDeRed);
+if (navigator.connection) navigator.connection.addEventListener("change", cambioDeRed);
+document.addEventListener("visibilitychange", () => reintentar(true));
 
 async function avisarPausadosVencidos() {
   try {
@@ -4586,6 +4769,11 @@ async function iniciar() {
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }
   luces.forEach(dibujarLuz);
+  try {
+    ordenLuces = (await api("/api/orden")).luces;
+    ordenarLuces();
+  } catch { /* quedan en el orden de siempre */ }
+  setInterval(() => reintentar(), 5000);
   // Horarios: cada luz se lee recién al desplegar su bloque. Si ninguna los maneja, no se muestra
   const hayHorarios = luces.some((l) => l.tieneHorarios);
   document.getElementById("seccion-horarios").hidden = !hayHorarios;

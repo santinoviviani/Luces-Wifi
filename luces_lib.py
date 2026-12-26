@@ -1,8 +1,9 @@
-import asyncio, colorsys, json, math, os, re, time
+import asyncio, colorsys, json, math, os, re, socket, time
 
 import tinytuya
 
 from horarios import MODOS_CON_BLANCO, HorariosIlegibles
+from horarios_tuya import ErrorNube
 
 # En el celular los datos van en la carpeta privada de la app (HILIGHTS_DATOS); en la compu, acá
 CARPETA = os.environ.get("HILIGHTS_DATOS") or os.path.dirname(os.path.abspath(__file__))
@@ -14,12 +15,22 @@ CLAVES_TUYA = ("20", "21", "22", "23", "24")
 
 
 class NoResponde(Exception):
-    pass
+    motivo = "no responde"
 
 
 class SinColor(NoResponde):
     # La luz contestó, pero no informó su color (por ejemplo, está en un efecto).
     # Es un NoResponde para que todo lo que ya lo atrapaba siga igual.
+    pass
+
+
+class SoloEnCasa(NoResponde):
+    # Estamos en otra red y esta luz no se puede manejar desde afuera
+    motivo = "solo en casa"
+
+
+class SinNube(NoResponde):
+    # Fuera de casa, la nube de Tuya no dejó: el mensaje dice por qué (sin claves ni IDs)
     pass
 
 
@@ -42,6 +53,19 @@ def leer_config(clave, archivo=ARCHIVO_CONFIG):
     if not isinstance(valor, str) or not valor.strip():
         return None, f'Falta "{clave}" en config_local.json: poné la IP de la Magic Home, como en config_local.example.json.'
     return valor.strip(), None
+
+
+def misma_red(ip):
+    """False si esta compu (o el celular) está en otra red que esa IP. No manda nada."""
+    if not re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}", str(ip or "")):
+        return True  # sin una IP para comparar: se prueba como siempre
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((ip, 9))  # UDP: solo elige por qué red saldría
+            propia = s.getsockname()[0]
+    except OSError:
+        return False  # sin red
+    return propia.rsplit(".", 1)[0] == ip.rsplit(".", 1)[0]
 
 
 def validar_brillo(porcentaje):
@@ -105,12 +129,22 @@ class LuzMagic:
         self.ip = ip
         self.falta = falta  # sin IP: por qué (cada orden lo avisa y las demás luces siguen)
 
+    def _exigir_cerca(self):
+        """La Magic Home se maneja solo por la wifi de casa: en otra red se avisa enseguida."""
+        if misma_red(self.ip):
+            return
+        try:
+            socket.create_connection((self.ip, 5577), 1.5).close()  # una red de casa más grande
+        except OSError:
+            raise SoloEnCasa("Solo en casa")
+
     def _comando(self, orden, *niveles):
         """Una orden ("prender", "apagar", "color" r g b) o "leer". Lo mismo que hace la línea de
         comandos de flux_led, pero sin abrir otro programa (en Android no se puede).
         Devuelve el estado de la luz como lo escribe flux_led."""
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        self._exigir_cerca()
         from flux_led.aio import AIOWifiLedBulb
 
         async def hacer():
@@ -214,6 +248,7 @@ class LuzMagic:
         """
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        self._exigir_cerca()
         from flux_led import WifiLedBulb
         from flux_led.protocol import ProtocolLEDENETOriginal
 
@@ -256,6 +291,7 @@ class LuzMagic:
         """
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        self._exigir_cerca()
         from flux_led import WifiLedBulb
 
         luz = None
@@ -276,6 +312,7 @@ class LuzMagic:
         """
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
+        self._exigir_cerca()
         from flux_led import WifiLedBulb
 
         luz = None
@@ -317,6 +354,12 @@ class LuzTuya:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
         self.version = version or float(d["version"])  # None: la que anotó agregar_living.py
         self.datos = (d["id"], d["ip"], d["key"])
+        # Fuera de casa va por la nube, con los mismos números (dps) que usa por la wifi
+        self._por_nube_hasta = 0  # hasta cuándo ni probar la wifi, porque recién no llegó
+        self._codigos = None  # {dps: (código en la nube, mínimo, máximo)}
+        self._visto = {}  # el último estado que dio la nube, con lo que se mandó después
+        self._visto_en = self._mandado_en = -math.inf
+        self._mandado = {}
 
     def leer_horarios_nube(self):
         """Los horarios de esta luz en la nube de Tuya ("result" crudo). Solo lee.
@@ -352,10 +395,117 @@ class LuzTuya:
         import nube_tuya
         nube_tuya.borrar_horario(self.datos[0], timer_id)
 
-    def _nuevo(self):
-        dev = tinytuya.BulbDevice(*self.datos)
+    def _nuevo(self, **limites):
+        dev = tinytuya.BulbDevice(*self.datos, **limites)
         dev.set_version(self.version)
         return dev
+
+    def _hacer(self, por_wifi, por_nube):
+        """Por la wifi de casa y, si no se llega, por la nube de Tuya. En la red de casa, si la
+        nube tampoco puede, insiste por la wifi. Las órdenes se pueden repetir sin problema."""
+        cerca = misma_red(self.datos[1])
+        if cerca and time.monotonic() >= self._por_nube_hasta:
+            try:
+                resp = por_wifi(self._nuevo(connection_timeout=3, connection_retry_limit=1))
+                if not (isinstance(resp, dict) and "Error" in resp):
+                    return resp
+            except Exception:
+                pass  # se intenta por la nube
+        try:
+            resp = por_nube()
+        except ErrorNube as e:
+            falla = e
+        else:
+            if cerca:
+                self._por_nube_hasta = time.monotonic() + 60
+            return resp
+        if cerca:
+            return self._intentar(por_wifi)
+        import nube_tuya
+        if falla.tipo == "config" and not os.path.isfile(nube_tuya.ruta_claves()):
+            raise SoloEnCasa("Solo en casa")
+        if falla.tipo in ("conexion", "desconectado"):
+            raise NoResponde()
+        raise SinNube(str(falla))
+
+    def _leer_nube(self):
+        """El estado por la nube, como lo da la luz por la wifi: {"20": True, "21": "colour", ...}"""
+        import nube_tuya
+        # Recién mandado, la nube todavía puede dar lo de antes: vale lo que se mandó
+        if time.monotonic() - self._mandado_en < 4 and time.monotonic() - self._visto_en < 600:
+            return dict(self._visto)
+        estado = nube_tuya.leer_luz(self.datos[0])
+        if not isinstance(estado.get("switch_led"), bool):
+            raise ErrorNube("La nube respondió el estado con un formato que la app no conoce.", "formato")
+        if self._codigos is None:
+            self._codigos = self._buscar_codigos(estado)
+        dps = {"20": estado["switch_led"], "21": estado.get("work_mode")}
+        for dp, (codigo, _, maximo) in self._codigos.items():
+            try:
+                v = estado[codigo]
+                if dp == "24":
+                    v = json.loads(v) if isinstance(v, str) else v
+                    dps[dp] = "%04x%04x%04x" % (int(v["h"]), round(v["s"] * 1000 / maximo), round(v["v"] * 1000 / maximo))
+                else:
+                    dps[dp] = round(v * 1000 / maximo)
+            except (KeyError, TypeError, ValueError):
+                pass  # ese dato queda sin mostrar
+        if time.monotonic() - self._mandado_en < 6:
+            dps.update(self._mandado)
+        self._visto, self._visto_en = dps, time.monotonic()
+        return dict(dps)
+
+    def _buscar_codigos(self, estado):
+        # Los que terminan en _v2 van de 0 a 1000, como por la wifi. Los otros dependen de la luz
+        import nube_tuya
+        codigos, rangos = {}, None
+        for dp, nombre in (("22", "bright_value"), ("23", "temp_value"), ("24", "colour_data")):
+            if nombre + "_v2" in estado:
+                codigos[dp] = (nombre + "_v2", 0 if dp == "23" else 10, 1000)
+            elif nombre in estado:
+                rangos = nube_tuya.rangos_de_luz(self.datos[0]) if rangos is None else rangos
+                r = rangos.get(nombre) or {}
+                r = r.get("v") or {} if dp == "24" else r
+                minimo, maximo = r.get("min", 0 if dp == "23" else 25), r.get("max", 255)
+                if type(minimo) is not int or type(maximo) is not int or not 0 <= minimo < maximo:
+                    raise ErrorNube("La nube respondió el estado con un formato que la app no conoce.", "formato")
+                codigos[dp] = (nombre, minimo, maximo)
+        return codigos
+
+    def _mandar_nube(self, valores):
+        """Manda por la nube valores como los de la wifi. Lo que la luz no tiene se saltea."""
+        import nube_tuya
+        if self._codigos is None:
+            self._leer_nube()
+        orden = {}
+        for dp, v in valores.items():
+            if dp == "20":
+                orden["switch_led"] = v
+            elif dp == "21":
+                orden["work_mode"] = v
+            elif dp in self._codigos:
+                codigo, minimo, maximo = self._codigos[dp]
+                if dp == "24":
+                    h, s, i = (int(v[k:k + 4], 16) for k in (0, 4, 8))
+                    orden[codigo] = {"h": h, "s": round(s * maximo / 1000), "v": max(minimo, round(i * maximo / 1000))}
+                else:
+                    orden[codigo] = max(minimo, round(v * maximo / 1000))
+        try:
+            # El color va como texto; si la nube lo rechaza, como objeto
+            nube_tuya.mandar_luz(self.datos[0], {c: json.dumps(v) if isinstance(v, dict) else v for c, v in orden.items()})
+        except ErrorNube as e:
+            if e.tipo != "otro" or not any(isinstance(v, dict) for v in orden.values()):
+                raise
+            nube_tuya.mandar_luz(self.datos[0], orden)
+        ahora = time.monotonic()
+        self._mandado = {**(self._mandado if ahora - self._mandado_en < 6 else {}), **valores}
+        self._mandado_en = ahora
+        self._visto.update(valores)
+
+    @staticmethod
+    def _hex_color(h, s, brillo):
+        # h y s de 0 a 1; brillo de 1 a 100
+        return "%04x%04x%04x" % (round(h * 360) % 360, round(s * 1000), brillo * 10)
 
     def _intentar(self, funcion):
         # La luz puede tardar en despertar: hasta 3 intentos con pausa
@@ -367,10 +517,10 @@ class LuzTuya:
         raise NoResponde()
 
     def encender(self):
-        self._intentar(lambda dev: dev.turn_on())
+        self._hacer(lambda dev: dev.turn_on(), lambda: self._mandar_nube({"20": True}))
 
     def apagar(self):
-        self._intentar(lambda dev: dev.turn_off())
+        self._hacer(lambda dev: dev.turn_off(), lambda: self._mandar_nube({"20": False}))
 
     def color(self, r, g, b):
         self._intentar(lambda dev: dev.set_colour(r, g, b))
@@ -388,7 +538,8 @@ class LuzTuya:
             minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
             return dev.set_hsv(h, s, max(brillo, minimo) / 100)
 
-        self._intentar(poner)
+        self._hacer(poner, lambda: self._mandar_nube(
+            {"20": True, "21": "colour", "24": self._hex_color(h, s, brillo)}))
 
     @staticmethod
     def _detectar(dev):
@@ -409,15 +560,23 @@ class LuzTuya:
             minimo = math.ceil(dev.dpset["value_min"] * 100 / dev.dpset["value_max"])
             return dev.set_brightness_percentage(max(porcentaje, minimo))
 
-        self._intentar(poner)
+        def poner_nube():
+            # Lo mismo: en color cambia la intensidad; si no, el brillo del blanco
+            ahora = self._leer_nube()
+            if ahora["21"] == "colour" and "24" in ahora:
+                self._mandar_nube({"20": True, "21": "colour", "24": ahora["24"][:8] + "%04x" % (porcentaje * 10)})
+            else:
+                self._mandar_nube({"20": True, "21": "white", "22": porcentaje * 10})
+
+        self._hacer(poner, poner_nube)
 
     def modo_blanco(self):
         # DPS 21 = "white": vuelve a la temperatura (23) y brillo (22) que tenía
-        self._intentar(lambda dev: dev.set_mode("white"))
+        self._hacer(lambda dev: dev.set_mode("white"), lambda: self._mandar_nube({"20": True, "21": "white"}))
 
     def modo_color(self):
         # DPS 21 = "colour": vuelve al último color guardado en la luz (24)
-        self._intentar(lambda dev: dev.set_mode("colour"))
+        self._hacer(lambda dev: dev.set_mode("colour"), lambda: self._mandar_nube({"20": True, "21": "colour"}))
 
     def temperatura(self, porcentaje):
         # 0 = lo más cálido, 100 = lo más frío (DPS 23 de Tuya: 0 cálido, 1000 frío).
@@ -431,7 +590,7 @@ class LuzTuya:
                 return {"Error": "No se pudo detectar la luz"}
             return dev.set_colourtemp_percentage(porcentaje)
 
-        self._intentar(poner)
+        self._hacer(poner, lambda: self._mandar_nube({"20": True, "21": "white", "23": porcentaje * 10}))
 
     def leer_estado(self):
         resp = self._intentar(lambda dev: dev.status())
@@ -445,7 +604,7 @@ class LuzTuya:
         # Solo lee. DPS 20 prendida, 21 modo, 22 brillo del blanco (10-1000),
         # 23 temperatura (0 cálida - 1000 fría), 24 color "hhhhssssvvvv" en hex
         # donde vvvv es la intensidad del color (0-1000).
-        dps = self._intentar(lambda dev: dev.status()).get("dps", {})
+        dps = self._hacer(lambda dev: dev.status(), lambda: {"dps": self._leer_nube()}).get("dps", {})
         if "20" not in dps:
             raise NoResponde()
         modo = dps.get("21")
@@ -507,7 +666,15 @@ class LuzTuya:
                     return resp
             return resp
 
-        self._intentar(poner)
+        def poner_nube():
+            if estado["modo"] == "blanco":
+                valores = {"22": estado["brillo"] * 10, "23": estado["temperatura"] * 10}
+            else:
+                h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
+                valores = {"24": self._hex_color(h, s, estado["brillo"])}
+            self._mandar_nube({"20": True, "21": "white" if estado["modo"] == "blanco" else "colour", **valores})
+
+        self._hacer(poner, poner_nube)
 
     def restaurar(self, estado):
         if not estado["encendida"]:

@@ -323,6 +323,10 @@ main.disposicion {
   color: var(--tenue);
 }
 .mood-nombre { display: none; }
+/* Lo que se está moviendo para ordenar */
+.levantada { z-index: 20; position: relative; transition: none !important; transform: scale(1.05); cursor: grabbing; }
+.tarjeta.levantada { box-shadow: 0 18px 44px #000a; }
+#luces > .luz { -webkit-touch-callout: none; }
 .mood.nuevo .mood-circulo svg { width: 12px; height: 12px; stroke-width: 2.6; }
 .mood.nuevo .mood-boton:hover:not(:disabled) .mood-circulo { border-color: var(--acento); color: var(--texto); }
 .mood.nuevo .mood-boton:disabled .mood-circulo { animation: titila 1s ease-in-out infinite; }

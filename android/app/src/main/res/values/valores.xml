@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="nombre">Hi-lights (prueba)</string>
+    <string name="nombre">Hi-lights</string>
     <color name="fondo">#111214</color>
     <color name="fondo_icono">#1B1628</color>
     <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">

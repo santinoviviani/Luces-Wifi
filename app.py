@@ -9,6 +9,14 @@ Una sola app abierta a la vez: si ya hay una, se trae su ventana al frente.
 """
 import logging, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, webbrowser
 
+# El .exe (tools/armar_instaladores.py) no tiene carpeta propia: los datos van a %APPDATA%\LucesWifi\datos.
+# Sin devices.json ahí, abre con luces simuladas.
+EMPAQUETADA = bool(getattr(sys, "frozen", False))
+if EMPAQUETADA:
+    _datos = os.path.join(os.environ.get("APPDATA", tempfile.gettempdir()), "LucesWifi", "datos")
+    os.makedirs(_datos, exist_ok=True)
+    os.environ["HILIGHTS_DATOS"] = _datos
+
 from werkzeug.serving import make_server
 
 import servidor
@@ -185,7 +193,7 @@ def vigilar_opacidad(antes):
 
 
 def main():
-    demo = "--demo" in sys.argv
+    demo = "--demo" in sys.argv or (EMPAQUETADA and not os.path.exists(os.path.join(os.environ["HILIGHTS_DATOS"], "devices.json")))
     if not soy_la_unica():
         if not traer_ventana_existente():
             avisar("Hi-lights ya está abierta.")

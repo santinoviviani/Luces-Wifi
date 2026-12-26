@@ -108,8 +108,8 @@ def accion_grupo(luces, orden, necesita_color=False):
         except SinColor:
             # Solo pasa con el brillo de la Cama en un efecto: contesta pero no da su color
             return "falla", "no se pudo ajustar el brillo"
-        except NoResponde:
-            return "falla", "no responde"
+        except NoResponde as e:
+            return "falla", getattr(e, "motivo", "no responde")
         except Exception as e:
             return "falla", f"error: {e}"
 

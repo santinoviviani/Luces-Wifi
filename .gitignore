@@ -9,6 +9,7 @@ estado_luces.json
 grupos.json
 grupos.json.bak
 moods.json
+orden.json
 moods.json.bak
 config_local.json
 tuya_nube.json
@@ -23,3 +24,7 @@ AGENTS.md
 # Busqueda de trabajo (privado, no subir)
 career-ops/
 career-ops-santino/
+
+# Los instaladores (tools/armar_instaladores.py): van en Releases, no en el repo
+/build/
+/instaladores/

@@ -1,5 +1,12 @@
 <h1><img src="web/logo.svg" width="56" align="center" alt=""> Hi-lights</h1>
 
+### Probala: [Windows (.exe)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.exe) · [Android (.apk)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.apk)
+
+Es un solo archivo: se baja y se abre, sin instalar nada más. Arranca con luces simuladas; para usar
+las tuyas hay que [cargar sus claves](#instalación-en-la-compu). Windows y Android avisan que es de
+origen desconocido: en Windows, «Más información» y «Ejecutar de todas formas»; en Android,
+permitir instalar desde el navegador. Hace falta Windows con Edge, o Android 8 o más de 64 bits.
+
 ![Ventana de Hi-lights con las tarjetas de las luces y el comedero, los grupos, los horarios y los moods como círculos a la izquierda](docs/captura.png)
 
 <p align="center"><img src="docs/celular.png" width="560" alt="Hi-lights en el celular: a la izquierda las luces, el comedero y los moods; a la derecha, los horarios de una luz"></p>
@@ -29,7 +36,7 @@ los dibujos reales de la app.*
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas, y el
 comedero de la mascota.
 **Anda en Windows y en Android**, sin anuncios ni cuentas propias. Prender, apagar y
-cambiar colores va por la red local, directo a cada luz. Los horarios de las luces
+cambiar colores va por la red local, directo a cada luz; fuera de casa, las Tuya van por su nube. Los horarios de las luces
 Tuya y el comedero son la excepción: van por la nube de Tuya.
 
 ## Por qué existe
@@ -57,6 +64,7 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 - **Comedero** de Tuya: una tarjeta al lado de las luces. Un toque pregunta cuántas porciones
   servir, la flechita muestra la última comida y la batería, y manteniéndola apretada
   aparecen las comidas programadas: crear, cambiar, borrar y apagar, también solo esta vez.
+- **A tu orden**: las luces y los moods se acomodan manteniéndolos apretados y arrastrando.
 - **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
   color, moods y grupos.
 
@@ -77,7 +85,8 @@ Los dos guardan sus propios moods, grupos y programaciones: no se sincronizan.
   (probado con 3.15).
 - **Para el celular**: Android 8 o más, de 64 bits. Hace falta la compu para armar la
   app y pasarle las luces la primera vez; después anda sola.
-- Las luces y el equipo desde donde se manejan, en la misma red WiFi.
+- Las luces y el equipo desde donde se manejan, en la misma red WiFi. Con las claves de la nube
+  (paso 4), las Tuya también se manejan desde afuera.
 
 ## Instalación en la compu
 
@@ -151,7 +160,7 @@ Copy-Item config_local.example.json config_local.json
 Para encontrar la IP: `python -m flux_led.fluxled -s`. Si falta el archivo o la
 clave, la tarjeta de la Magic Home dice qué crear y las luces Tuya andan igual.
 
-### 4. `tuya_nube.json` (opcional: horarios de las Tuya y comedero)
+### 4. `tuya_nube.json` (opcional: horarios, comedero y fuera de casa)
 
 Los horarios y los planes de sueño y despertar de las Tuya están en la nube de Tuya.
 Para manejarlos, y para el comedero, la app usa las claves del mismo proyecto del paso 1. Sin este archivo
@@ -179,6 +188,11 @@ Una luz que otra persona te compartió en SmartLife no aparece en el asistente d
 Conviene reservar en el router una IP fija para cada luz: si cambia, hay que
 actualizar `devices.json` o `config_local.json`.
 
+### Con el `.exe`
+
+Los mismos archivos van en `%APPDATA%\LucesWifi\datos` (`devices.json` y `config_local.json`). Sin
+`devices.json` ahí, abre con luces simuladas.
+
 ## Uso en la compu
 
 ```powershell
@@ -203,7 +217,7 @@ Si la app no abre, el motivo queda en `%LOCALAPPDATA%\LucesWifi\errores.log`
 
 Es la misma app: adentro del celular corre el mismo servidor en Python (con
 [Chaquopy](https://chaquo.com/chaquopy/)) y una ventana muestra la misma pantalla.
-Todavía es una versión de prueba y no hay un instalador publicado: hay que armarlo.
+El instalador está arriba, para bajar. También se puede armar:
 
 ### Armar el instalador
 
@@ -222,7 +236,8 @@ Hace falta Java 21, Gradle 9.6, el SDK de Android (plataforma 36) y Python 3.12.
    gradle :app:assembleDebug
    ```
 
-El APK queda en `android/app/build/outputs/apk/debug/`. Las pruebas del widget y de los
+El APK queda en `android/app/build/outputs/apk/debug/`. `tools/armar_instaladores.py` arma los dos
+archivos que se publican (el `.exe` necesita además `pyinstaller`). Las pruebas del widget y de los
 avisos corren en la compu, sin celular: `gradle :app:testDebugUnitTest`.
 
 ### Pasar tus luces al celular
@@ -248,7 +263,7 @@ los moods y las programaciones del celular.
 - `servidor.py`: servidor local que sirve la interfaz y habla con las luces.
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
-- `grupos.py`, `moods.py`: grupos y moods.
+- `grupos.py`, `moods.py`, `orden.py`: grupos, moods y en qué orden se ven.
 - `horarios.py`, `pausados.py`: horarios de la Magic Home y los que están pausados.
 - `horarios_tuya.py`, `planes_tuya.py`, `pausas_tuya.py`, `nube_tuya.py`: horarios y
   planes de las Tuya, y la conexión con su nube.
@@ -268,7 +283,7 @@ los moods y las programaciones del celular.
   - `devices.json`, `tinytuya.json`, `tuya-raw.json` y `snapshot.json`: claves, IDs
     e IPs de las luces.
   - `config_local.json`: la IP de la Magic Home.
-  - `estado_luces.json`, `grupos.json` y `moods.json` (y sus `.bak`): no tienen
+  - `estado_luces.json`, `grupos.json`, `moods.json` (y sus `.bak`) y `orden.json`: no tienen
     claves, pero describen la casa.
   - `respaldos_horarios/` y las carpetas `capturas_*`: horarios de las luces.
   - `.env`, `android/local.properties` y los APK.
@@ -294,8 +309,10 @@ los moods y las programaciones del celular.
 
 ## Limitaciones conocidas
 
-- Prender, apagar, los colores y los moods andan solo en la WiFi de casa, y también los
-  horarios de la Magic Home. Los de las Tuya se pueden cambiar desde afuera con internet.
+- Fuera de casa, las luces Tuya, sus horarios y el comedero andan por la nube de Tuya, si está
+  `tuya_nube.json`. La Magic Home y sus horarios, solo en la WiFi de casa.
+- El plan gratis de Tuya tiene un cupo de pedidos por mes y hay que renovarlo cada tanto en su
+  web. Por eso, en casa las luces van por la WiFi, y por la nube solo si no contestan.
 - No hay versión para iPhone, Mac ni Linux.
 - La Magic Home tiene 6 lugares para horarios, y la mía no hace fade.
 - Los horarios comunes de las Tuya prenden la luz como estaba: el color solo se puede

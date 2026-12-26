@@ -49,8 +49,8 @@ def leer_para_mood(luces):
     def una(luz):
         try:
             estado, motivo = estado_desde_controles(luz, luz.leer_controles())
-        except NoResponde:
-            return luz, None, "no responde"
+        except NoResponde as e:
+            return luz, None, getattr(e, "motivo", "no responde")
         except Exception as e:
             return luz, None, f"error: {e}"
         return luz, estado, motivo or resumen(estado)
@@ -133,6 +133,12 @@ class Moods:
         mood["nombre"] = self._validar_nombre(nombre, actual=mood)
         self.guardar()
 
+    def ordenar(self, nombres):
+        """Los moods en ese orden. Los que no estén en la lista quedan al final."""
+        lugar = {n: i for i, n in enumerate(nombres)}
+        self.lista.sort(key=lambda m: lugar.get(m["nombre"], len(lugar)))
+        self.guardar()
+
     def borrar(self, nombre):
         self.lista.remove(self.buscar(nombre))
         self.guardar()
@@ -152,8 +158,8 @@ def aplicar_mood(mood, luces_por_nombre):
         try:
             luz.aplicar_controles(estado)
             return None
-        except NoResponde:
-            return f"{luz.nombre} (no responde)"
+        except NoResponde as e:
+            return f"{luz.nombre} ({getattr(e, 'motivo', 'no responde')})"
         except ValueError as e:
             return f"{luz.nombre} (estado inválido: {e})"
         except Exception as e:

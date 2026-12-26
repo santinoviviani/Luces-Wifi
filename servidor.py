@@ -24,6 +24,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         sys.modules["luces_lib"] = luces_demo
         archivo_grupos = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_grupos.json")
         archivo_moods = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_moods.json")
+        archivo_orden = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_orden.json")
         # Los respaldos de la demo tampoco van al repo
         carpeta_respaldos = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_respaldos")
         ruta_pausados = os.path.join(tempfile.gettempdir(), "luces_wifi_demo_pausados.json")
@@ -77,6 +78,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         grupos = Grupos(nombres)
         moods = Moods()
     CANDADO_MOODS = threading.Lock()
+    from orden import Orden, limpio
+    orden = Orden(archivo_orden if demo else os.path.join(os.path.dirname(moods.archivo), "orden.json"))
 
     class ConCandado:
         # moods.py habla directo con cada luz: así pasa por el candado de esa luz
@@ -168,7 +171,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         if isinstance(e, SinColor):
             return "No se pudo ajustar el brillo", 409
         if isinstance(e, NoResponde):
-            return "No responde", 503
+            if getattr(e, "motivo", "") == "solo en casa":
+                return "Solo en casa", 503
+            return (str(e), 502) if str(e) else ("No responde", 503)
         return "Error", 500
 
     def preparar_orden(luz, accion, datos):
@@ -2615,6 +2620,22 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             exigir_mood(d.get("nombre"))
             moods.borrar(d["nombre"])
         return cambiar_moods(borrar)
+
+    @app.post("/api/moods/ordenar")
+    def ordenar_moods():
+        return cambiar_moods(lambda d: moods.ordenar(limpio(d.get("nombres"))))
+
+    @app.route("/api/orden", methods=["GET", "POST"])
+    def orden_luces():
+        # El orden de las tarjetas de las luces y el comedero
+        if request.method == "POST":
+            try:
+                orden.guardar((request.get_json(silent=True) or {}).get("luces"))
+            except ValueError as e:
+                return error(str(e), 400)
+            except OSError:
+                return error("No se pudo guardar el orden", 500)
+        return jsonify(luces=orden.lista)
 
     @app.post("/api/moods/aplicar")
     def aplicar():

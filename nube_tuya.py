@@ -10,6 +10,8 @@
   (POST), editar_horario (PUT, el horario completo: según la prueba real, editar lo
   reactiva), estado_horario (PUT .../state) y borrar_horario (DELETE .../batch con UN
   timer_id, en la consulta y en el cuerpo). Los usa el servidor después de sus resguardos.
+- Luces fuera de casa: leer_luz, rangos_de_luz y mandar_luz. Las usa luces_lib.py cuando no
+  llega a la luz por la wifi. Repetir una de estas órdenes no cambia nada (dejan un estado).
 - Comedero: listar_dispositivos, esta_conectado y leer_propiedades leen; dar_de_comer manda
   manual_feed una vez, sin reintentar. Los usa comedero.py, después de sus resguardos.
 - BLOQUEADO siempre (controlar_pedido, lo usan la app y los scripts): DELETE
@@ -32,6 +34,7 @@ TIEMPO_LIMITE = 10  # segundos por pedido a la nube
 
 CODIGOS_PERMISO = {1106, 28841101, 28841102, 28841105, 28841106}
 CODIGOS_CLAVES = {1004, 1005, 1010, 1011, 1012}
+CODIGO_DESCONECTADO = 2001
 PALABRAS_PERMISO = ("permission", "not subscribed", "not authorized", "no permissions", "unauthorized")
 PALABRAS_CLAVES = ("sign invalid", "token invalid", "clientid", "client id", "secret", "token expired")
 
@@ -113,6 +116,8 @@ def _error_de_tuya(codigo, mensaje, secretos):
     if codigo in CODIGOS_PERMISO or any(p in m for p in PALABRAS_PERMISO):
         return ErrorNube("Sin permisos para los horarios en la nube: revisá Device Timer e IoT Core en la "
                          "plataforma de Tuya y que la cuenta de SmartLife esté vinculada" + detalle + ".", "permisos")
+    if codigo == CODIGO_DESCONECTADO or "offline" in m:
+        return ErrorNube("El aparato no está conectado a internet.", "desconectado")
     return ErrorNube("La nube de Tuya respondió con un error" + detalle + ".", "otro")
 
 
@@ -239,6 +244,39 @@ def mandar_dato(id_dispositivo, codigo, valor, ruta=None):
     comando = {"commands": [{"code": codigo, "value": base64.b64encode(bytes(valor)).decode()}]}
     _pedir(f"/v1.0/iot-03/devices/{id_dispositivo}/commands", id_dispositivo, ruta,
            action="POST", post=comando)
+
+
+# ---------- Las luces, fuera de casa ----------
+
+def leer_luz(id_dispositivo, ruta=None):
+    """El estado de una luz que está conectada: {código: valor}. Solo lee, en un pedido.
+    Desconectada, la nube repite lo último que supo: ahí es ErrorNube "desconectado"."""
+    r = _pedir(f"/v1.0/devices/{id_dispositivo}", id_dispositivo, ruta)
+    if not isinstance(r, dict) or not isinstance(r.get("status"), list):
+        raise ErrorNube("La nube respondió el estado con un formato que la app no conoce.", "formato")
+    if r.get("online") is not True:
+        raise ErrorNube("El aparato no está conectado a internet.", "desconectado")
+    return {s["code"]: s.get("value") for s in r["status"] if isinstance(s, dict) and s.get("code")}
+
+
+def rangos_de_luz(id_dispositivo, ruta=None):
+    """{código: sus límites} de lo que acepta la luz. Solo lee."""
+    r = _pedir(f"/v1.0/iot-03/devices/{id_dispositivo}/functions", id_dispositivo, ruta)
+    rangos = {}
+    for f in (r.get("functions") if isinstance(r, dict) else None) or []:
+        try:
+            v = json.loads(f["values"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if isinstance(v, dict):
+            rangos[f.get("code")] = v
+    return rangos
+
+
+def mandar_luz(id_dispositivo, valores, ruta=None):
+    """Manda {código: valor} a una luz, todo junto."""
+    _pedir(f"/v1.0/iot-03/devices/{id_dispositivo}/commands", id_dispositivo, ruta, action="POST",
+           post={"commands": [{"code": c, "value": v} for c, v in valores.items()]})
 
 
 # ---------- El comedero ----------

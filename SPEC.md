@@ -183,6 +183,19 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Orden, red e instaladores (0.26; probado con luces simuladas)
+- Mantener apretada una luz, el comedero o un mood lo levanta; arrastrando se acomoda. Si se suelta sin mover, abre lo de siempre (editar el mood, las comidas). El orden de las tarjetas va en orden.json; el de los moods, en su lista.
+- Lo que no contesta se prueba de nuevo solo: cada 5 segundos si dice «Solo en casa» (no gasta pedidos), y si no, a los 10, 20, 40… hasta 5 minutos. Al cambiar de red o volver a la app, enseguida.
+- La app se llama «Hi-lights» a secas. El applicationId sigue siendo app.hilights.prueba: cambiarlo haría otra app, sin los datos.
+- `tools/armar_instaladores.py` arma el .exe (PyInstaller, un archivo) y el APK (release, con la firma de esta compu: si se pierde `~/.android/debug.keystore`, las próximas versiones no se instalan encima). Se publican en Releases.
+
+### Fuera de casa, las Tuya (0.25; probado solo con una nube y una lámpara falsas)
+- Prender, apagar, brillo, color, blanco, moods y grupos. En la red de casa va por la wifi, y por la nube si la luz no contesta (después sigue por la nube 1 minuto). En otra red va directo a la nube (`_hacer` en luces_lib.py). La red se compara por los tres primeros números de la IP, sin mandar nada.
+- Leer es un pedido (GET /v1.0/devices/{id}, que además dice si está conectada) y mandar, otro (POST /v1.0/iot-03/devices/{id}/commands). Después de mandar no se relee: por 4 segundos vale lo mandado, porque la nube puede contestar con lo de antes.
+- La Cama no se maneja desde afuera: su tarjeta dice «Solo en casa». Al volver a la app se prueban de nuevo las que no contestaban.
+- Falta confirmar con las luces reales: que la nube tome el color (va como texto y, si lo rechaza, como objeto) y que deje mandarle al Living, que es de otra cuenta.
+- Próximo: vincular la compu y el celular (moods, grupos y programaciones) por un repositorio privado de GitHub, cifrado; después, la Cama desde afuera.
+
 ### Living (0.24; anda con el foco real en la compu y en el celular, 26/12/2026)
 - Foco Tuya (dj) de otra cuenta de SmartLife, compartido con la de Tino. No figura en la lista de aparatos propios: sale de GET /v1.0/users/{uid}/devices?from=sharing, que también trae la clave local (`leer_compartidos.py`, 26/12/2026). Mismos datos que el Velador: color, blanco, brillo y planes.
 - `agregar_living.py` (lo corre Tino) lo busca en la wifi, comprueba que conteste y lo anota en devices.json con su versión. Si no está ahí, la app arranca sin él.
