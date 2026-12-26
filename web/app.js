@@ -835,8 +835,9 @@ for (const fin of ["pointerup", "pointercancel"]) {
 function resultadoMoods(texto) {
   const el = document.getElementById("resultado-moods");
   el.textContent = texto;
-  if (texto) quitarLuego(el, () => { el.textContent = ""; });
-  else cortarAviso(el);
+  if (!texto) return cortarAviso(el);
+  quitarLuego(el, () => { el.textContent = ""; });
+  el.scrollIntoView({ block: "nearest", behavior: quieto.matches ? "auto" : "smooth" }); // en el celular puede quedar abajo del borde
 }
 
 function soltarMoodActivo() {
@@ -894,6 +895,15 @@ async function cargarMoods() {
   dibujarMoods();
 }
 
+// La primera vez que se usa un mood, cuenta cómo se edita: el gesto no se ve en la pantalla
+async function contarComoEditar() {
+  try {
+    if (!(await api("/api/moods/pista", {})).primera) return;
+    resultadoMoods(matchMedia("(pointer: coarse)").matches ? "Para editar un mood, mantenelo apretado."
+      : "Para editar un mood, mantenelo apretado o usá el clic derecho.");
+  } catch { /* será la próxima */ }
+}
+
 async function aplicarMood(m) {
   moodAplicando = m.nombre;
   moodActivo = null;
@@ -918,6 +928,7 @@ async function aplicarMood(m) {
     if (r.fallas.length) partes.push("Falló: " + r.fallas.join(", "));
     if (r.faltan.length) partes.push("Falta: " + r.faltan.join(", ") + " (se aplicó con las demás)");
     if (partes.length) resultadoMoods(`${m.nombre}: ${partes.join(" · ")}`); // si salió bien, ya se ve
+    else contarComoEditar();
     if (!r.fallas.length) moodActivo = m.nombre;
     salio = r.fallas.length < afectadas.length;
   } catch (e) {
@@ -4036,6 +4047,7 @@ function abrirComidas() {
   dialogoComidas.showModal();
   if (comidas.ocupada === null) leerComidas();
 }
+elCom("comidas").addEventListener("click", abrirComidas);
 document.getElementById("comidas-cerrar").addEventListener("click", () => dialogoComidas.close());
 elCom("no").addEventListener("click", () => dialogoComedero.close());
 document.getElementById("form-comedero").addEventListener("submit", (e) => {

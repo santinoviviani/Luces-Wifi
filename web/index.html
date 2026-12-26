@@ -64,14 +64,14 @@
       </div>
       <div id="luces" class="grilla">
         <!-- El comedero (nube de Tuya), después de las luces: aparece solo si hay uno en la cuenta.
-             Tocar: cuántas porciones. Flechita: última comida y batería. Mantener apretado: las programadas -->
+             Tocar: cuántas porciones. Flechita: última comida, batería y las programadas (también manteniendo apretado) -->
         <article id="comedero-caja" class="tarjeta luz comedero" aria-labelledby="comedero-nombre" hidden>
           <div class="luz-cuerpo">
             <div class="luz-cabeza">
               <button type="button" class="icono" id="comedero-dar" aria-label="Dar de comer"
                       aria-description="Mantené apretado para ver las comidas programadas"></button>
               <button type="button" class="flecha" id="comedero-flecha" aria-expanded="false" aria-controls="comedero-mas"
-                      aria-label="Última comida y batería"></button>
+                      aria-label="Última comida, batería y comidas programadas"></button>
             </div>
             <div class="luz-texto">
               <h3 id="comedero-nombre"></h3>
@@ -82,6 +82,7 @@
                 <p id="comedero-ultima" class="luz-estado"></p>
                 <p id="comedero-bateria" class="luz-estado"></p>
                 <div id="comedero-avisos" class="comedero-avisos"></div>
+                <button type="button" id="comedero-comidas" class="boton chico" aria-haspopup="dialog">Ver comidas</button>
               </div>
             </div>
           </div>

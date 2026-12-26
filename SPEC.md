@@ -183,6 +183,14 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Repaso con la skill agent-skills (0.34; probado por Tino el 26/12/2026)
+- Con las luces de ejemplo no aparece «Vincular» (abría una ventana vacía).
+- La flechita del comedero tiene «Ver comidas». La primera vez que se usa un mood, un aviso dice cómo editarlo; queda anotado con un archivo vacío, `pista_moods`, en %APPDATA%\LucesWifi.
+- Los botones chicos responden en 44 px sin cambiar el dibujo (los de texto, solo en pantallas táctiles).
+- Letras y fondos azules con contraste de 4,5 o más (`--acento-claro` y `--acento-relleno`).
+- El servidor manda una Content-Security-Policy: la pantalla solo usa los archivos de la app y ninguna otra página puede mostrarla adentro. Al sumar algo de afuera, hay que permitirlo ahí.
+- El `.exe` lleva `cryptography` 51.0.1. En el APK sigue la 42.0.8, la única que hay para Chaquopy.
+
 ### La Cama fuera de casa (0.33; probada por Tino con la luz real y datos móviles el 26/12/2026)
 - En «Mis luces», «Usar fuera de casa» pide el mail y la contraseña de Magic Home. La contraseña no se guarda; queda el permiso en %APPDATA%\LucesWifi\magic_nube.json, y «Dejar solo en casa» lo borra de ese equipo.
 - En casa va por la wifi. La nube se usa si no se llega: prender, apagar, color, brillo, moods, grupos y widget. Los horarios siguen solo en casa.

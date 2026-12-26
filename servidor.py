@@ -166,6 +166,13 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def cabeceras(resp):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Content-Type-Options"] = "nosniff"
+        # La pantalla usa solo los archivos de la app, y ninguna otra página puede mostrarla adentro.
+        # Los estilos sueltos hacen falta para los colores de las luces; data:, para el QR del pase.
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
         return resp
 
     # Cuando otra app toma el lugar de esta (Puerta), sus hilos de fondo terminan
@@ -2686,6 +2693,17 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def ordenar_moods():
         return cambiar_moods(lambda d: moods.ordenar(limpio(d.get("nombres"))))
 
+    @app.post("/api/moods/pista")
+    def pista_moods():
+        # ¿Es la primera vez que se usa un mood en este equipo? Queda anotado con un archivo vacío
+        archivo = os.path.join(os.path.dirname(ruta_programaciones), "luces_wifi_demo_pista_moods" if demo else "pista_moods")
+        try:
+            os.makedirs(os.path.dirname(archivo), exist_ok=True)
+            open(archivo, "x").close()
+            return jsonify(primera=True)
+        except OSError:
+            return jsonify(primera=False)
+
     @app.route("/api/orden", methods=["GET", "POST"])
     def orden_luces():
         # El orden de las tarjetas de las luces y el comedero
@@ -2810,7 +2828,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     @app.after_request
     def avisar_cambio(resp):
         if (request.method == "POST" and resp.status_code == 200 and request.path.startswith("/api/")
-                and (request.path == "/api/orden" or re.match(r"/api/(moods|grupos|programaciones|mis-luces)/(?!aplicar|accion)", request.path))):
+                and (request.path == "/api/orden" or re.match(r"/api/(moods|grupos|programaciones|mis-luces)/(?!aplicar|accion|pista)", request.path))):
             HAY_QUE_SINCRONIZAR.set()
         if (los_avisos is not None and request.method == "POST" and resp.status_code == 200
                 and re.fullmatch(r"/api/(luces/\d+/[a-z]+|grupos/accion|moods/aplicar|deshacer)", request.path)):
