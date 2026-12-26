@@ -1,8 +1,8 @@
 <h1><img src="web/logo.svg" width="56" align="center" alt=""> Hi-lights</h1>
 
-![Ventana de Hi-lights con las tarjetas de las luces, los grupos, los horarios y los moods como círculos a la izquierda](docs/captura.png)
+![Ventana de Hi-lights con las tarjetas de las luces y el comedero, los grupos, los horarios y los moods como círculos a la izquierda](docs/captura.png)
 
-<p align="center"><img src="docs/celular.png" width="560" alt="Hi-lights en el celular: a la izquierda las luces y los moods; a la derecha, los horarios de una luz"></p>
+<p align="center"><img src="docs/celular.png" width="560" alt="Hi-lights en el celular: a la izquierda las luces, el comedero y los moods; a la derecha, los horarios de una luz"></p>
 
 <p align="center">
   <img src="docs/videos/inicio.gif" width="230" alt="Al abrir la app, la lamparita guiña, brilla y su círculo se abre mostrando las luces">
@@ -23,12 +23,14 @@ los dibujos reales de la app.*
 [horarios](docs/videos/08-horarios.mp4) ·
 [programación](docs/videos/09-programacion.mp4) ·
 [barra de moods](docs/videos/10-barra-moods.mp4) ·
-[widget](docs/videos/11-widget.mp4)
+[widget](docs/videos/11-widget.mp4) ·
+[comedero](docs/videos/12-comedero.mp4)
 
-Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas.
+Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas, y el
+comedero de la mascota.
 **Anda en Windows y en Android**, sin anuncios ni cuentas propias. Prender, apagar y
 cambiar colores va por la red local, directo a cada luz. Los horarios de las luces
-Tuya son la excepción: viven en la nube de Tuya y se manejan desde ahí.
+Tuya y el comedero son la excepción: van por la nube de Tuya.
 
 ## Por qué existe
 
@@ -52,8 +54,9 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
   poco, de 5 a 120 minutos.
 - **Horarios de varias luces** («Grupos»): un mismo horario en varias luces a la vez, con fade y
   color en las que lo aceptan.
-- **Comedero** de Tuya, por la nube: cómo está, cuánta batería le queda y darle de comer
-  por porciones, con confirmación, y las comidas programadas: crear, cambiar, apagar y borrar.
+- **Comedero** de Tuya: una tarjeta al lado de las luces. Un toque pregunta cuántas porciones
+  servir, la flechita muestra la última comida y la batería, y manteniéndola apretada
+  aparecen las comidas programadas: crear, cambiar, borrar y apagar, también solo esta vez.
 - **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
   color, moods y grupos.
 
@@ -148,10 +151,10 @@ Copy-Item config_local.example.json config_local.json
 Para encontrar la IP: `python -m flux_led.fluxled -s`. Si falta el archivo o la
 clave, la tarjeta de la Magic Home dice qué crear y las luces Tuya andan igual.
 
-### 4. `tuya_nube.json` (opcional: horarios de las Tuya)
+### 4. `tuya_nube.json` (opcional: horarios de las Tuya y comedero)
 
 Los horarios y los planes de sueño y despertar de las Tuya están en la nube de Tuya.
-Para manejarlos, la app usa las claves del mismo proyecto del paso 1. Sin este archivo
+Para manejarlos, y para el comedero, la app usa las claves del mismo proyecto del paso 1. Sin este archivo
 todo lo demás anda igual.
 
 1. Autorizar en el proyecto de Tuya, además de **IoT Core**, el servicio **Device Timer**.
@@ -169,6 +172,9 @@ La lista está al final de `luces_lib.py` (`LUCES`). Cada luz Tuya lleva el nomb
 que se ve en la app, el `name` de `devices.json`, la versión de protocolo (3.3 o
 3.4), si tiene modo blanco y si tiene planes de sueño y despertar. Con otras luces hay
 que cambiar esa lista.
+
+Una luz que otra persona te compartió en SmartLife no aparece en el asistente de tinytuya.
+`python tools/agregar_living.py "Nombre en SmartLife"` la busca y la suma a `devices.json`.
 
 Conviene reservar en el router una IP fija para cada luz: si cambia, hay que
 actualizar `devices.json` o `config_local.json`.
@@ -246,14 +252,14 @@ los moods y las programaciones del celular.
 - `horarios.py`, `pausados.py`: horarios de la Magic Home y los que están pausados.
 - `horarios_tuya.py`, `planes_tuya.py`, `pausas_tuya.py`, `nube_tuya.py`: horarios y
   planes de las Tuya, y la conexión con su nube.
+- `comedero.py`: el comedero y sus comidas programadas.
 - `programaciones.py`: horarios de varias luces a la vez.
 - `respaldos.py`: guarda una copia de los horarios antes de cada cambio.
 - `android/`: la app para Android. `pasar_al_celular.py`: le pasa las luces.
 - `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
 - `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
-- `app_luces.py`: la interfaz anterior, de escritorio (tkinter).
-- `tools/`: `leer_*.py`, `agregar_living.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`, scripts sueltos
-  de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
+- `tools/`: `leer_*.py`, `agregar_living.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`,
+  scripts sueltos de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
   horarios: leé lo que dice cada uno antes de correrlo.
 
 ## Seguridad
