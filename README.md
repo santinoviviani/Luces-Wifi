@@ -52,6 +52,8 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
   poco, de 5 a 120 minutos.
 - **Horarios de varias luces** («Grupos»): un mismo horario en varias luces a la vez, con fade y
   color en las que lo aceptan.
+- **Comedero** de Tuya, por la nube: cómo está, cuánta batería le queda y darle de comer
+  por porciones, con confirmación, y las comidas programadas: crear, cambiar, apagar y borrar.
 - **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
   color, moods y grupos.
 
@@ -250,7 +252,7 @@ los moods y las programaciones del celular.
 - `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
 - `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
 - `app_luces.py`: la interfaz anterior, de escritorio (tkinter).
-- `tools/`: `leer_*.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`, scripts sueltos
+- `tools/`: `leer_*.py`, `agregar_living.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`, scripts sueltos
   de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
   horarios: leé lo que dice cada uno antes de correrlo.
 
@@ -304,6 +306,4 @@ los moods y las programaciones del celular.
 ## Lo que viene
 
 - **iPhone**: una versión para iOS.
-- **Foco del living**: sumarlo a la app.
-- **Comedero**: funciona a batería y va por la nube de Tuya, no por la red local,
-  así que necesita otro camino.
+

@@ -81,7 +81,7 @@ const ICONOS = {
 };
 const TIPOS_DE_LUZ = [
   [/velador|mesa|mesita|noche|lampara/, "velador"],
-  [/techo|plafon|living|comedor|cocina|central|pasillo/, "plafon"],
+  [/techo|plafon|comedor|cocina|central|pasillo/, "plafon"],
   [/tira|led|cama|strip|tele|tv|repisa|estante/, "tira"],
   [/\bpie\b/, "pie"],
   [/escritorio|desk|estudio/, "escritorio"],
@@ -422,7 +422,7 @@ function dibujarLuz(luz) {
     parcharAtributos(viejo, nuevo);
     parcharHijos(viejo, nuevo);
   } else {
-    document.getElementById("luces").append(nuevo);
+    document.getElementById("luces").insertBefore(nuevo, document.getElementById("comedero-caja"));
   }
 }
 
@@ -1339,13 +1339,14 @@ const APRETADO_MS = 500;
 let apretado = null;
 let soltarSinAplicar = false;
 
-// Qué edita mantener apretado ahí: un mood, o la fila de un horario, plan o programación (o null)
+// Qué abre mantener apretado ahí: un mood, las comidas del comedero, o la fila de un horario, plan o programación (o null)
 function edicionDe(el) {
   const chip = el.closest("[data-mood]");
   if (chip) {
     const mood = moods[Number(chip.dataset.mood)];
     return () => { if (moods.includes(mood)) abrirEditarMood(mood); };
   }
+  if (el.closest("#comedero-caja") && !el.closest(".flecha, .desplegable")) return abrirComidas;
   const fila = el.closest(FILAS_EDITABLES);
   if (!fila || el.closest("[data-accion], .interruptor-fila, .opciones-pausa")) return null;
   return () => { if (fila.isConnected) abrirFila(fila); };
@@ -3588,6 +3589,368 @@ function conectarRestaurar() {
 // ---------- arranque ----------
 
 // "Solo esta vez" que venció con la app cerrada: se avisa al abrir y se pide el OK
+// ---------- comedero ----------
+// Va por la nube. Dar de comer pide confirmar y se manda una sola vez: si no se sabe si
+// sirvió, lo dice y no lo repite.
+
+const PORCIONES_MAX = 12;
+const comedero = { datos: null, porciones: 1, ocupado: "", nota: "", mal: false, leido: 0 };
+const dialogoComedero = document.getElementById("dialogo-comedero");
+const elCom = (id) => document.getElementById("comedero-" + id);
+const textoPorciones = (n) => `${n} ${n === 1 ? "porción" : "porciones"}`;
+
+function textoCuando(ms) {
+  const f = new Date(ms), dia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const hace = Math.round((dia(new Date()) - dia(f)) / 86400000), hora = `${dosCifras(f.getHours())}:${dosCifras(f.getMinutes())}`;
+  return `${hace === 0 ? "hoy" : hace === 1 ? "ayer" : `el ${f.getDate()}/${f.getMonth() + 1}`} a las ${hora}`;
+}
+
+// Cerrada dice solo el nombre, y algo más nada más si está pasando algo
+function dibujarComedero() {
+  const d = comedero.datos, ocupado = Boolean(comedero.ocupado);
+  const avisos = d ? [...d.avisos] : [];
+  if (comidas.lista && !comidas.lista.some((c) => (c.activo && !c.vencido) || (c.pausa && !c.pausa.motivo))) {
+    avisos.push("No hay ninguna comida activa: el comedero no va a servir solo.");
+  }
+  const importa = comidas.avisos.length > 0 || avisos.some((t) => !/batería/.test(t));
+  const [texto, mal] = ocupado ? [comedero.ocupado, false] : comedero.nota ? [comedero.nota, comedero.mal]
+    : !d ? ["", false] : !d.conectado ? ["Sin conexión", true] : d.sirviendo ? ["Sirviendo…", false] : importa ? ["Hay un aviso", true] : ["", false];
+  elCom("nombre").textContent = d ? d.nombre : "Comedero";
+  elCom("estado").textContent = texto;
+  elCom("estado").classList.toggle("est-error", mal);
+  elCom("ultima").textContent = d && d.ultima ? `Comió ${textoCuando(d.ultima.cuando)} (${textoPorciones(d.ultima.porciones)})` : "No se sabe cuándo comió";
+  elCom("bateria").textContent = d && d.bateria !== null ? `Batería ${d.bateria} %` : "";
+  elCom("bateria").classList.toggle("est-error", Boolean(d && d.avisos.some((t) => /batería/.test(t))));
+  elCom("avisos").innerHTML = [...avisos.filter((t) => !/poca batería/.test(t)), ...comidas.avisos].map((t) => `<p>${esc(t)}</p>`).join("") +
+    (comidas.avisos.length ? '<button type="button" class="boton chico" id="comidas-enterado">Entendido</button>' : "");
+  elCom("dar").disabled = ocupado || !d || !d.conectado || d.sirviendo;
+  elCom("caja").classList.toggle("sin-respuesta", Boolean(d && !d.conectado));
+  elCom("caja").classList.toggle("se-toca", !elCom("dar").disabled);
+}
+
+function dibujarPorciones() {
+  document.getElementById("porciones").textContent = textoPorciones(comedero.porciones);
+  document.getElementById("porciones-menos").disabled = comedero.porciones <= 1;
+  document.getElementById("porciones-mas").disabled = comedero.porciones >= PORCIONES_MAX;
+}
+
+function preguntarPorciones() {
+  if (elCom("dar").disabled || dialogoComedero.open) return;
+  comedero.porciones = 1;
+  dibujarPorciones();
+  dialogoComedero.showModal();
+}
+
+// Solo lee. Sin comedero en la cuenta (o sin claves de la nube), la sección no aparece
+async function leerComedero() {
+  if (comedero.ocupado) return;
+  comedero.ocupado = "Consultando…";
+  dibujarComedero();
+  try {
+    comedero.datos = (await api("/api/comedero")).comedero;
+    Object.assign(comedero, { nota: "", mal: false });
+    elCom("caja").hidden = !comedero.datos;
+  } catch (e) {
+    Object.assign(comedero, { nota: "No se pudo leer", mal: true });
+    elCom("caja").hidden = false;
+  }
+  Object.assign(comedero, { ocupado: "", leido: Date.now() });
+  dibujarComedero();
+  if (comedero.datos) leerComidas();
+}
+
+async function darDeComer() {
+  if (comedero.ocupado) return;
+  const n = comedero.porciones;
+  // En la cajita, dos palabras; si algo salió mal, el detalle va en una ventana
+  const fin = (nota, titulo = "", detalle = "") => {
+    Object.assign(comedero, { ocupado: "", nota, mal: Boolean(titulo) });
+    dibujarComedero();
+    if (titulo) mostrarProblema(titulo, detalle);
+    else setTimeout(() => {
+      if (comedero.nota !== nota) return;
+      comedero.nota = "";
+      dibujarComedero();
+    }, 8000);
+  };
+  Object.assign(comedero, { ocupado: "Sirviendo…", nota: "", mal: false });
+  dibujarComedero();
+  let antes;
+  try {
+    antes = (await api("/api/comedero/dar", { porciones: n })).antes;
+  } catch (e) {
+    if (e.estado === 409 || e.estado === 400) fin("No se sirvió", "No se le dio de comer", e.message.replace(/^No se le dio de comer\. /, ""));
+    else fin("Mirá el plato", "No se sabe si sirvió", e.estado ? e.message : "Se cortó la conexión con la app. Mirá el plato antes de darle de nuevo.");
+    return;
+  }
+  // La orden salió: se mira hasta que el comedero lo confirme (solo lee)
+  const vieja = antes.ultima ? antes.ultima.cuando : 0;
+  let empezo = false;
+  for (let k = 0; k < 12; k++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const d = (await api("/api/comedero")).comedero;
+      if (!d) continue;
+      comedero.datos = d;
+      dibujarComedero();
+      if (d.sirviendo) empezo = true;
+      else if (empezo || (d.ultima && d.ultima.cuando > vieja)) {
+        if (d.avisos.some((a) => /trab|terminó/.test(a))) fin("Mirá el plato", "Terminó, pero hay un aviso", d.avisos.join(" "));
+        else fin(`Sirvió ${textoPorciones(n)}`);
+        return;
+      }
+    } catch { /* se vuelve a mirar */ }
+  }
+  fin("Mirá el plato", "El comedero no confirmó", "La orden salió, pero no se sabe si sirvió. Mirá el plato antes de darle de nuevo.");
+}
+
+for (const [id, suma] of [["porciones-menos", -1], ["porciones-mas", 1]]) {
+  document.getElementById(id).addEventListener("click", () => {
+    comedero.porciones = Math.max(1, Math.min(PORCIONES_MAX, comedero.porciones + suma));
+    dibujarPorciones();
+  });
+}
+// Tocar la cajita pregunta cuántas; la flechita muestra la última comida y la batería; mantenerla
+// apretada (o clic derecho) abre las comidas programadas: ver edicionDe
+elCom("caja").addEventListener("click", (e) => {
+  if (!e.target.closest(".flecha, .desplegable")) preguntarPorciones();
+});
+elCom("flecha").innerHTML = ICONO_FLECHA;
+elCom("flecha").addEventListener("click", () => {
+  const abrir = elCom("flecha").getAttribute("aria-expanded") !== "true";
+  elCom("flecha").setAttribute("aria-expanded", String(abrir));
+  elCom("mas").classList.toggle("abierta", abrir);
+  elCom("mas").inert = !abrir;
+  if (abrir && Date.now() - comedero.leido > 60000) leerComedero();
+});
+const dialogoComidas = document.getElementById("dialogo-comidas");
+function abrirComidas() {
+  comidas.pregunta = null;
+  dibujarComidas();
+  dialogoComidas.showModal();
+  if (comidas.ocupada === null) leerComidas();
+}
+document.getElementById("comidas-cerrar").addEventListener("click", () => dialogoComidas.close());
+elCom("no").addEventListener("click", () => dialogoComedero.close());
+document.getElementById("form-comedero").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!dialogoComedero.open) return;
+  dialogoComedero.close();
+  darDeComer();
+});
+elCom("avisos").addEventListener("click", async (e) => {
+  if (!e.target.closest("#comidas-enterado")) return;
+  try {
+    await api("/api/comedero/comidas/enterado", {});
+    comidas.avisos = [];
+    dibujarComedero();
+  } catch { /* sigue a la vista */ }
+});
+// Al volver a la app después de un rato, se actualiza
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && comedero.datos && !dialogoComedero.open && !dialogoComida.open && Date.now() - comedero.leido > 5 * 60000) leerComedero();
+});
+
+// ---- comidas programadas (horarios de la nube). Los resguardos corren en el servidor
+
+const ICONO_PLATO = svgIcono('<path d="M3.5 12h17l-2 7.5h-13z"/><path d="M7 8.6h.01M12 6.6h.01M17 8.6h.01"/>');
+elCom("dar").innerHTML = ICONO_PLATO;
+const comidas = { lista: null, huella: null, puedeCrear: false, ocupada: null, pregunta: null, avisos: [], error: "", version: 0, reloj: 0 };
+const editorComida = { c: null, dias: [], porciones: 1 };
+const dialogoComida = document.getElementById("dialogo-comida");
+const elComida = (id) => document.getElementById("comida-" + id);
+const comidasActivas = () => (comidas.lista || []).filter((c) => c.activo && !c.vencido);
+
+function aplicarComidas(r) {
+  Object.assign(comidas, { lista: r.comidas, huella: r.huella, puedeCrear: r.puede_crear, avisos: r.avisos, ocupada: null, pregunta: null, error: "" });
+  comidas.version += 1;
+  dibujarComidas();
+  dibujarComedero();
+  // Cuando le toca volver a una apagada «solo esta vez», se relee para mostrarlo
+  clearTimeout(comidas.reloj);
+  const faltan = r.comidas.filter((c) => c.pausa && !c.pausa.motivo).map((c) => c.pausa.falta);
+  if (faltan.length) comidas.reloj = setTimeout(leerComidas, (Math.min(...faltan) + 45) * 1000);
+}
+
+async function leerComidas() {
+  const version = ++comidas.version;
+  try {
+    const r = await api("/api/comedero/comidas");
+    if (version === comidas.version && comidas.ocupada === null) aplicarComidas(r);
+  } catch (e) {
+    if (version !== comidas.version) return;
+    comidas.error = e.message;
+    dibujarComidas();
+  }
+}
+
+function dibujarComidas() {
+  const lista = comidas.lista || [], ocupado = comidas.ocupada !== null;
+  document.getElementById("comidas-aviso").textContent = comidas.error ||
+    (comidas.lista ? "" : "Leyendo…");
+  elComida("nueva").disabled = ocupado || !comidas.puedeCrear;
+  elComida("nueva").title = comidas.puedeCrear ? "" : "Creá la primera en SmartLife";
+  document.getElementById("comidas-lista").innerHTML = !lista.length ? "" : `<table class="tabla-horarios tabla-tuya tabla-planes">
+    <thead><tr><th>Hora</th><th>Días</th><th>Activa</th></tr></thead><tbody>${lista.map((c) => {
+    const hora = esc(c.hora || "—"), activa = c.activo && !c.vencido;
+    return `<tr class="fila-plan${activa ? "" : " apagado"}" data-n="${c.n}" tabindex="0" aria-label="Comida de las ${hora}: ver y editar">
+      <td class="hora">${hora} <span class="tenue">${c.porciones ? textoPorciones(c.porciones) : esc(c.motivo)}</span></td>
+      <td>${c.dias || c.fecha ? htmlDias(c) : "—"}${!c.pausa ? "" : `<span class="estado-pausa">Apagada solo esta vez · ${
+        c.pausa.motivo ? `no vuelve sola: ${esc(c.pausa.motivo)}` : `vuelve ${esc(c.pausa.vuelve)}`}</span>`}</td>
+      <td>${comidas.ocupada === c.n ? htmlTrabajando("") : `<button type="button" role="switch" class="icono boton-activo${activa ? " encendido" : ""}"
+        aria-checked="${Boolean(activa)}" style="${activa ? estiloIcono(BLANCO_CALIDO) : ""}" ${ocupado || c.vencido ? "disabled" : ""}
+        aria-label="${activa ? "Apagar" : "Prender"} la comida de las ${hora}">${ICONO_PLATO}</button>`}</td></tr>` + (comidas.pregunta !== c.n ? "" : `<tr class="comida-pregunta"><td colspan="3"><span class="respuestas">
+        <button type="button" class="boton chico" data-apagar="1" data-de="${c.n}">Solo esta vez</button>
+        <button type="button" class="boton chico" data-apagar="0" data-de="${c.n}">Hasta que la prenda</button></span></td></tr>`);
+  }).join("")}</tbody></table>`;
+}
+
+function problemaComida(titulo, e) {
+  const volver = e.datos && e.datos.volver;
+  comidas.ocupada = null;
+  dibujarComidas();
+  mostrarProblema(titulo, e.message, null, volver ? async () => {
+    try { aplicarComidas(await api("/api/comedero/comidas/volver", { volver })); } catch (err) { problemaComida("No se pudo volver", err); }
+  } : null, (e.datos && e.datos.texto_volver) || "Volver a como estaba");
+  leerComidas(); // se muestra cómo quedó
+}
+
+// La huella va con la comida elegida: si la lista cambió mientras tanto, el servidor lo rechaza
+async function activarComida(c, activo, huella = comidas.huella, solo = false) {
+  comidas.pregunta = null;
+  comidas.ocupada = c.n;
+  dibujarComidas();
+  try {
+    aplicarComidas(await api("/api/comedero/comidas/activo", { n: c.n, huella, activo, solo_esta_vez: solo }));
+  } catch (e) {
+    problemaComida(activo ? "No se pudo prender" : "No se pudo apagar", e);
+  }
+}
+
+function dibujarEditorComida() {
+  const editable = !editorComida.c || editorComida.c.editable;
+  elComida("dias").innerHTML = editorComida.dias.map((on, k) =>
+    `<button type="button" class="dia-boton" data-dia="${k}" aria-pressed="${on}" title="${NOMBRES_DIAS[k]}"
+             aria-label="${NOMBRES_DIAS[k]}" ${editable ? "" : "disabled"}>${LETRAS_DIAS[k]}</button>`).join("");
+  elComida("porciones").textContent = textoPorciones(editorComida.porciones);
+  elComida("menos").disabled = !editable || editorComida.porciones <= 1;
+  elComida("mas").disabled = !editable || editorComida.porciones >= PORCIONES_MAX;
+  elComida("error").textContent = "";
+}
+
+function abrirComida(c) {
+  const hora = (c && c.hora) || `${dosCifras((new Date().getHours() + 1) % 24)}:00`, editable = !c || c.editable;
+  Object.assign(editorComida, { c, huella: comidas.huella, dias: c ? (c.dias ? [...c.dias] : Array(7).fill(false)) : Array(7).fill(true),
+                                porciones: (c && c.porciones) || 1 });
+  elComida("titulo").textContent = c ? `Comida de las ${c.hora || "—"}` : "Nueva comida";
+  elComida("hora").value = hora.slice(0, 2);
+  elComida("minuto").value = hora.slice(3, 5);
+  elComida("hora").disabled = elComida("minuto").disabled = !editable;
+  elComida("ayuda").textContent = !editable ? `Se edita en SmartLife (${c.motivo.toLowerCase()}). Desde acá se puede apagar o borrar.`
+    : c && c.activo === false ? "Está apagada: al guardar, sigue apagada." : "";
+  elComida("borrar").hidden = !c;
+  elComida("guardar").hidden = !editable;
+  elComida("guardar").textContent = c ? "Guardar" : "Crear";
+  confirmarBorrarComida(false);
+  ocuparComida(false);
+  dibujarEditorComida();
+  dialogoComida.showModal();
+}
+function confirmarBorrarComida(si) {
+  elComida("botones").hidden = si;
+  elComida("confirmar").hidden = !si;
+}
+function ocuparComida(si) {
+  for (const id of ["guardar", "borrar", "si", "no"]) elComida(id).disabled = si;
+}
+const esLaUltima = (c) => c && c.activo && !c.vencido && comidasActivas().length === 1;
+
+async function escribirComida(ruta, datos, titulo) {
+  ocuparComida(true);
+  try {
+    const r = await api(`/api/comedero/comidas/${ruta}`, { n: editorComida.c ? editorComida.c.n : null, huella: editorComida.huella, ...datos });
+    dialogoComida.close();
+    aplicarComidas(r);
+  } catch (e) {
+    ocuparComida(false);
+    if (e.estado === 400) { // algo para corregir en la ventana
+      elComida("error").textContent = e.message;
+      return;
+    }
+    dialogoComida.close();
+    problemaComida(titulo, e);
+  }
+}
+
+elComida("nueva").addEventListener("click", () => abrirComida(null));
+// Apagada para siempre siendo la última: se avisa
+function apagarDelTodo(c) {
+  if (!esLaUltima(c)) return activarComida(c, false);
+  const huella = comidas.huella;
+  mostrarProblema("Es la única comida activa", "Si la apagás, el comedero no va a servir solo.", null, () => activarComida(c, false, huella), "Apagar igual");
+}
+document.getElementById("comidas-lista").addEventListener("click", (e) => {
+  const como = e.target.closest("[data-apagar]");
+  if (como) {
+    const c = comidas.lista.find((x) => x.n === Number(como.dataset.de));
+    if (!c || comidas.ocupada !== null) return;
+    if (como.dataset.apagar === "1") activarComida(c, false, comidas.huella, true);
+    else apagarDelTodo(c);
+    return;
+  }
+  const fila = e.target.closest("tr[data-n]"), c = fila && comidas.lista.find((x) => x.n === Number(fila.dataset.n));
+  if (!c || comidas.ocupada !== null) return;
+  const boton = e.target.closest(".boton-activo");
+  if (!boton) abrirComida(c);
+  else if (boton.disabled) return;
+  else if (!c.activo) activarComida(c, true);
+  else if (!c.dias) apagarDelTodo(c); // de una sola vez: no hay «solo esta vez»
+  else {
+    comidas.pregunta = comidas.pregunta === c.n ? null : c.n;
+    dibujarComidas();
+  }
+});
+document.getElementById("comidas-lista").addEventListener("keydown", (e) => {
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches("tr[data-n]")) return;
+  e.preventDefault();
+  e.target.click();
+});
+elComida("dias").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dia]");
+  if (!b) return;
+  editorComida.dias[Number(b.dataset.dia)] = !editorComida.dias[Number(b.dataset.dia)];
+  dibujarEditorComida();
+});
+for (const [id, suma] of [["menos", -1], ["mas", 1]]) {
+  elComida(id).addEventListener("click", () => {
+    editorComida.porciones = Math.max(1, Math.min(PORCIONES_MAX, editorComida.porciones + suma));
+    dibujarEditorComida();
+  });
+}
+elComida("cerrar").addEventListener("click", () => dialogoComida.close());
+elComida("borrar").addEventListener("click", () => {
+  const c = editorComida.c;
+  elComida("pregunta").textContent = `¿Borrar la comida de las ${c.hora || "—"}? No se puede deshacer.` +
+    (esLaUltima(c) ? " Es la única activa: el comedero no va a servir solo." : "");
+  confirmarBorrarComida(true);
+  elComida("no").focus();
+});
+elComida("no").addEventListener("click", () => confirmarBorrarComida(false));
+elComida("si").addEventListener("click", () => escribirComida("borrar", {}, "No se pudo borrar"));
+document.getElementById("form-comida").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (elComida("guardar").disabled || elComida("guardar").hidden || !elComida("confirmar").hidden) return;
+  const h = elComida("hora").value, m = elComida("minuto").value;
+  const problema = !/^\d{1,2}$/.test(h) || !/^\d{1,2}$/.test(m) || Number(h) > 23 || Number(m) > 59 ? "La hora no es válida (de 00:00 a 23:59)."
+    : !editorComida.dias.some(Boolean) ? "Elegí al menos un día." : "";
+  if (problema) {
+    elComida("error").textContent = problema;
+    return;
+  }
+  escribirComida("guardar", { hora: `${dosCifras(Number(h))}:${dosCifras(Number(m))}`, dias: [...editorComida.dias], porciones: editorComida.porciones },
+                 editorComida.c ? "No se pudo guardar" : "No se pudo crear");
+});
+
 // ---------- programaciones de varias luces ----------
 // Un mismo horario en varias luces. La ventana manda primero "revisar" (lee todas las luces,
 // no escribe): si algo pisa, borra o falla, se muestra y se confirma; si no, se guarda
@@ -4234,6 +4597,7 @@ async function iniciar() {
   }
   cargarMoods();
   cargarGrupos();
+  leerComedero();
   luces.forEach(leerLuz); // cada luz por separado: una lenta no frena a las otras
   // Avisa al servidor que la ventana sigue abierta
   setInterval(() => api("/api/latido").catch(() => {}), 30000);

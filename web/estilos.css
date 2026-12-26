@@ -891,6 +891,32 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .horarios-luz:not(.abierto) .horarios-panel-dentro { display: flex; flex-direction: column; gap: 10px; padding: 0 22px; }
 .horarios-barra { display: flex; justify-content: flex-end; }
 
+/* El comedero: una cajita más, al lado de las luces */
+.comedero[hidden] { display: none; }
+.comedero { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.comedero.se-toca { cursor: pointer; }
+.comedero .luz-estado:empty { display: none; }
+#comedero-estado:empty { display: block; }
+#comedero-estado:empty::before { content: "\00a0"; }
+.comedero .icono:not(:disabled) { color: var(--acento); }
+.comedero-avisos { margin: 0; font-size: 13.5px; font-weight: 600; color: color-mix(in srgb, var(--rojo) 70%, #fff); }
+.comedero-avisos:empty { display: none; }
+.comedero-avisos p { margin: 0 0 4px; }
+.porciones { display: flex; align-items: center; gap: 8px; }
+.porciones output { min-width: 92px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.porciones-grande { justify-content: center; margin: 18px 0 8px; }
+#form-comedero .botones { justify-content: flex-end; }
+.porciones-grande output { min-width: 130px; font-size: 20px; }
+.comida-pregunta .respuestas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 420px; }
+.comida-pregunta .boton { min-height: 42px; }
+.comidas .estado-pausa { display: block; margin-top: 6px; white-space: normal; }
+#comida-botones[hidden] { display: none; }
+.comidas-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comidas-cabeza h3 { margin: 0; }
+.comidas .botones { justify-content: flex-end; }
+.comidas .tabla-horarios { width: 100%; margin-top: 8px; }
+.comidas td.hora .tenue { margin-left: 8px; font-size: 14px; font-weight: 400; }
+
 /* Programación de varias luces a la vez */
 .programacion-grupos { display: flex; align-items: center; justify-content: space-between; gap: 16px;
   flex-wrap: wrap; padding: 18px 22px; margin-bottom: 16px; }
@@ -1044,6 +1070,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
 .tabla-horarios.tabla-tuya.tabla-planes { min-width: 460px; }
 .tabla-horarios.tabla-planes td.hora { white-space: nowrap; }
 .tabla-horarios.tabla-planes th:nth-child(1) { width: 130px; }
+.comidas .tabla-horarios.tabla-planes th:nth-child(1) { width: 210px; }
 .tabla-horarios.tabla-planes th:nth-child(2) { width: 230px; }
 .tabla-horarios.tabla-planes td:nth-child(2) { white-space: nowrap; }
 .tabla-horarios.tabla-planes td:nth-child(3) { min-width: 0; }
@@ -1216,6 +1243,7 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   .horarios-luz .pregunta-plan .pregunta { font-size: 15px; }
   .horarios-luz .pregunta-plan .respuestas { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .horarios-luz .pregunta-plan .respuestas .boton { min-height: 46px; padding: 8px 10px; font-size: 14.5px; white-space: normal; }
+  #comidas-lista .tabla-planes td:nth-child(3) { grid-column: 2; grid-row: 1 / span 2; }
   /* programaciones: hora y días arriba, qué luces abajo */
   #prog-lista .tabla-planes tbody tr { grid-template-columns: auto minmax(0, 1fr); }
   #prog-lista .tabla-planes td:nth-child(2) { grid-column: 2; justify-self: end; }

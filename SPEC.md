@@ -182,3 +182,17 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - Compu y celular no se sincronizan: cada uno guarda sus moods y grupos. Volver a pasar las luces reemplaza los del celular.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
+
+### Living (0.24; anda con el foco real en la compu y en el celular, 26/12/2026)
+- Foco Tuya (dj) de otra cuenta de SmartLife, compartido con la de Tino. No figura en la lista de aparatos propios: sale de GET /v1.0/users/{uid}/devices?from=sharing, que también trae la clave local (`leer_compartidos.py`, 26/12/2026). Mismos datos que el Velador: color, blanco, brillo y planes.
+- `agregar_living.py` (lo corre Tino) lo busca en la wifi, comprueba que conteste y lo anota en devices.json con su versión. Si no está ahí, la app arranca sin él.
+- Sin horarios propios, usa la zona horaria de las otras Tuya para crear el primero. El fade necesita al menos un plan de sueño o despertar creado en SmartLife, para copiarle el color.
+
+### Comedero (0.20: estado y dar de comer, probado con el real)
+- Tuya, categoría cwwsq, a batería, solo por la nube. La app lo encuentra en la cuenta por su categoría (`comedero.py`); sin claves de la nube o sin comedero, la tarjeta no aparece.
+- Funciones reales (26/12/2026, `leer_comedero.py`): `manual_feed` (1 a 12 porciones), `feed_state` (standby, feeding, done), `feed_report`, `battery_percentage`, `fault` (trabada, poca comida, sin comida, desecante, batería) y `switch`, que no se sabe qué hace y no se toca. No tiene `meal_plan`: las comidas son horarios de la nube (Device Timer) con `manual_feed`.
+- Dar de comer: porciones (arranca en 1) y confirmación. Antes de mandar mira que esté conectado y no esté sirviendo; una orden cada 20 segundos como mucho y nunca se reintenta. Si la nube no contesta, avisa que mire el plato. Después lee hasta 30 segundos para confirmar.
+- Fuera de grupos, moods, «apagar todas» y Deshacer.
+- Comidas programadas (0.21; crear y borrar, probado con el real; «solo esta vez», solo con el simulado): hora, días (al menos uno) y porciones; crear, editar, apagar y borrar, con los resguardos de los horarios de las Tuya (huella, respaldo, sin reintentar, relectura, volver). No deja dos comidas activas a la misma hora el mismo día, porque serviría doble. Avisa si no queda ninguna activa. Las de SmartLife llevan `category: timer`; desde la 0.23 la app la manda al crear y al editar, y aparecen ahí; también se borran (confirmado el 26/12/2026 con el real).
+- Cajita (0.23): una más al lado de las luces, solo con el nombre; dice algo más únicamente si está sirviendo o hay un problema. Tocarla pregunta cuántas porciones y «Servir» confirma; la flechita muestra la última comida, la batería y los avisos; mantenerla apretada (o clic derecho) abre las comidas programadas en una ventana.
+- «Solo esta vez» en las comidas (0.22): se apaga y la app la prende un minuto después de esa hora (pausas_tuya.json, dato «comida», anotado antes de apagar). A diferencia de las luces, lo atrasado se prende apenas se abre la app y lo que falla se reintenta cada 5 minutos; si se salteó alguna comida de más, lo avisa hasta que se toca «Entendido».

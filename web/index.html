@@ -47,7 +47,31 @@
     <div class="contenido">
     <section class="seccion-luces" aria-labelledby="t-luces">
       <div class="titulo-seccion"><h2 id="t-luces" class="titulo-grande">Luces</h2></div>
-      <div id="luces" class="grilla"></div>
+      <div id="luces" class="grilla">
+        <!-- El comedero (nube de Tuya), después de las luces: aparece solo si hay uno en la cuenta.
+             Tocar: cuántas porciones. Flechita: última comida y batería. Mantener apretado: las programadas -->
+        <article id="comedero-caja" class="tarjeta luz comedero" aria-labelledby="comedero-nombre" hidden>
+          <div class="luz-cuerpo">
+            <div class="luz-cabeza">
+              <button type="button" class="icono" id="comedero-dar" aria-label="Dar de comer"
+                      aria-description="Mantené apretado para ver las comidas programadas"></button>
+              <button type="button" class="flecha" id="comedero-flecha" aria-expanded="false" aria-controls="comedero-mas"
+                      aria-label="Última comida y batería"></button>
+            </div>
+            <div class="luz-texto">
+              <h3 id="comedero-nombre"></h3>
+              <p id="comedero-estado" class="luz-estado" role="status"></p>
+            </div>
+            <div id="comedero-mas" class="desplegable" inert>
+              <div class="desplegable-dentro">
+                <p id="comedero-ultima" class="luz-estado"></p>
+                <p id="comedero-bateria" class="luz-estado"></p>
+                <div id="comedero-avisos" class="comedero-avisos"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section aria-labelledby="t-grupos">
@@ -283,6 +307,80 @@
           <span class="espacio"></span>
           <button type="button" id="hn-cancelar-cambio" class="boton">Cancelar</button>
           <button type="button" id="hn-confirmar-cambio" class="boton principal">Confirmar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dar de comer: cuántas porciones. «Servir» es la confirmación -->
+  <dialog id="dialogo-comedero" class="dialogo">
+    <form method="dialog" id="form-comedero">
+      <h3>¿Cuántas porciones?</h3>
+      <div class="porciones porciones-grande">
+        <button type="button" class="redondo" id="porciones-menos" aria-label="Una porción menos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <output id="porciones" aria-live="polite"></output>
+        <button type="button" class="redondo" id="porciones-mas" aria-label="Una porción más"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
+      <div class="botones">
+        <button type="button" id="comedero-no" class="boton">Cancelar</button>
+        <button type="submit" id="comedero-si" class="boton principal">Servir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Las comidas programadas del comedero -->
+  <dialog id="dialogo-comidas" class="dialogo dialogo-ancho" aria-labelledby="comidas-titulo">
+    <div class="comidas">
+      <div class="comidas-cabeza">
+        <h3 id="comidas-titulo">Comidas programadas</h3>
+        <button type="button" id="comida-nueva" class="boton chico">+ Comida</button>
+      </div>
+      <p id="comidas-aviso" class="comedero-avisos" role="status"></p>
+      <div id="comidas-lista"></div>
+      <div class="botones">
+        <button type="button" id="comidas-cerrar" class="boton">Cerrar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Una comida programada del comedero: crear, editar y borrar -->
+  <dialog id="dialogo-comida" class="dialogo dialogo-ancho">
+    <form method="dialog" id="form-comida" novalidate>
+      <h3 id="comida-titulo"></h3>
+      <div class="campo">
+        <span>Hora</span>
+        <div class="hora-campos">
+          <input id="comida-hora" type="number" min="0" max="23" step="1" aria-label="Hora">
+          <b>:</b>
+          <input id="comida-minuto" type="number" min="0" max="59" step="1" aria-label="Minuto">
+        </div>
+      </div>
+      <fieldset class="campo">
+        <legend>Días</legend>
+        <div id="comida-dias" class="dias-editar"></div>
+      </fieldset>
+      <div class="campo">
+        <span>Cantidad</span>
+        <div class="porciones">
+          <button type="button" class="redondo" id="comida-menos" aria-label="Una porción menos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <output id="comida-porciones" aria-live="polite"></output>
+          <button type="button" class="redondo" id="comida-mas" aria-label="Una porción más"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+      </div>
+      <p id="comida-ayuda" class="ayuda-dialogo"></p>
+      <p id="comida-error" class="error" role="alert"></p>
+      <div class="botones" id="comida-botones">
+        <button type="button" id="comida-borrar" class="boton peligro">Borrar</button>
+        <span class="espacio"></span>
+        <button type="button" id="comida-cerrar" class="boton">Cerrar</button>
+        <button type="submit" id="comida-guardar" class="boton principal">Guardar</button>
+      </div>
+      <div class="confirmar-borrar" id="comida-confirmar" hidden>
+        <p id="comida-pregunta" class="ayuda-dialogo"></p>
+        <div class="botones">
+          <span class="espacio"></span>
+          <button type="button" id="comida-no" class="boton">No</button>
+          <button type="button" id="comida-si" class="boton principal peligro-lleno">Sí, borrar</button>
         </div>
       </div>
     </form>

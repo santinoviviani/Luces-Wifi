@@ -46,7 +46,7 @@ def iniciar(carpeta):
                 def despues(respuesta):
                     # Al tocar horarios pudo aparecer o irse un «solo esta vez»
                     from flask import request
-                    if request.method == "POST" and any(x in request.path for x in ("horarios", "planes", "programaciones")):
+                    if request.method == "POST" and any(x in request.path for x in ("horarios", "planes", "programaciones", "comidas")):
                         _agendar(app)
                     return respuesta
             # Puerto 0: uno libre. Solo escucha adentro del celular, y pide el código de la dirección.

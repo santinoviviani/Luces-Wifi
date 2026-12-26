@@ -10,6 +10,8 @@
   (POST), editar_horario (PUT, el horario completo: según la prueba real, editar lo
   reactiva), estado_horario (PUT .../state) y borrar_horario (DELETE .../batch con UN
   timer_id, en la consulta y en el cuerpo). Los usa el servidor después de sus resguardos.
+- Comedero: listar_dispositivos, esta_conectado y leer_propiedades leen; dar_de_comer manda
+  manual_feed una vez, sin reintentar. Los usa comedero.py, después de sus resguardos.
 - BLOQUEADO siempre (controlar_pedido, lo usan la app y los scripts): DELETE
   /v2.0/cloud/timer/device/{id} sin /batch, que según la documentación de Tuya borra TODOS
   los horarios de la luz; y un DELETE .../batch sin timer_ids.
@@ -237,3 +239,42 @@ def mandar_dato(id_dispositivo, codigo, valor, ruta=None):
     comando = {"commands": [{"code": codigo, "value": base64.b64encode(bytes(valor)).decode()}]}
     _pedir(f"/v1.0/iot-03/devices/{id_dispositivo}/commands", id_dispositivo, ruta,
            action="POST", post=comando)
+
+
+# ---------- El comedero ----------
+
+def listar_dispositivos(ruta=None):
+    """[{id, nombre, categoria}] de la cuenta. Solo lee; lo demás que manda la nube se descarta."""
+    lista, query = [], {"size": "50"}
+    for _ in range(10):  # páginas
+        r = _pedir("/v1.0/iot-01/associated-users/devices", "", ruta, query=dict(query))
+        r = r if isinstance(r, dict) else {}
+        lista += [{"id": d["id"], "nombre": str(d.get("name") or ""), "categoria": d.get("category")}
+                  for d in r.get("devices") or [] if isinstance(d, dict) and d.get("id")]
+        if not r.get("has_more") or not r.get("last_row_key"):
+            break
+        query["last_row_key"] = r["last_row_key"]
+    return lista
+
+
+def esta_conectado(id_dispositivo, ruta=None):
+    r = _pedir(f"/v1.0/devices/{id_dispositivo}", id_dispositivo, ruta)
+    return isinstance(r, dict) and r.get("online") is True
+
+
+def leer_propiedades(id_dispositivo, ruta=None):
+    """({código: valor}, {código: cuándo lo informó, en milisegundos}). Solo lee."""
+    r = _pedir(f"/v2.0/cloud/thing/{id_dispositivo}/shadow/properties", id_dispositivo, ruta)
+    lista = r.get("properties") if isinstance(r, dict) else None
+    if not isinstance(lista, list):
+        raise ErrorNube("La nube respondió el estado con un formato que la app no conoce.", "formato")
+    lista = [p for p in lista if isinstance(p, dict) and p.get("code")]
+    return {p["code"]: p.get("value") for p in lista}, {p["code"]: p.get("time") for p in lista}
+
+
+def dar_de_comer(id_dispositivo, porciones, ruta=None):
+    """Sirve esas porciones, una sola vez, sin reintentar. "conexion": no se sabe si llegó."""
+    if type(porciones) is not int or not 1 <= porciones <= 12:
+        raise ValueError("Porciones no válidas.")
+    _pedir(f"/v1.0/iot-03/devices/{id_dispositivo}/commands", id_dispositivo, ruta,
+           action="POST", post={"commands": [{"code": "manual_feed", "value": porciones}]})

@@ -65,7 +65,7 @@ def juntar():
     import moods
     import nube_tuya
     usados = {luz.datos[0] for luz in luces_lib.LUCES if hasattr(luz, "datos")}
-    datos = {"devices.json": [{k: d[k] for k in ("name", "id", "ip", "key")}
+    datos = {"devices.json": [{k: d[k] for k in ("name", "id", "ip", "key", "version") if k in d or k != "version"}
                               for d in leer_json(luces_lib.ARCHIVO_DEVICES) if d.get("id") in usados]}
     ip = next((luz.ip for luz in luces_lib.LUCES if hasattr(luz, "ip")), None)
     if ip:

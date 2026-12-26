@@ -310,12 +310,12 @@ class LuzTuya:
 
     def __init__(self, nombre, nombre_json, version, blanco=False, planes=False):
         self.nombre = nombre
-        self.version = version
         # planes: tiene planes de sueño y despertar (sleep_mode y wakeup_mode, por la nube)
         self.planes_nube = planes
         self.blanco = blanco  # True si además de color tiene modo blanco
         with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
             d = next(x for x in json.load(f) if x["name"] == nombre_json)
+        self.version = version or float(d["version"])  # None: la que anotó agregar_living.py
         self.datos = (d["id"], d["ip"], d["key"])
 
     def leer_horarios_nube(self):
@@ -540,3 +540,8 @@ LUCES = [
     LuzTuya("Velador", "velador", 3.4, blanco=True, planes=True),
     LuzTuya("Techo", "Smart Music Strip Light", 3.3),
 ]
+try:
+    # Compartida desde otra cuenta: está solo si se corrió agregar_living.py
+    LUCES.append(LuzTuya("Living", "Living", None, blanco=True, planes=True))
+except StopIteration:
+    pass

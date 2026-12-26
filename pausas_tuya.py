@@ -28,7 +28,7 @@ def _valida(e):
         return False
     if not all(isinstance(e.get(k), str) and e.get(k) for k in ("id", "luz", "dato", "contenido", "vuelve")):
         return False
-    if e["dato"] not in ("sueno", "despertar", "horario") or not re.fullmatch(r"(?:[0-9A-F]{2}){10,11}", e["contenido"]):
+    if e["dato"] not in ("sueno", "despertar", "horario", "comida") or not re.fullmatch(r"(?:[0-9A-F]{2}){10,11}", e["contenido"]):
         return False
     try:
         datetime.datetime.fromisoformat(e["vuelve"])

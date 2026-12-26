@@ -46,6 +46,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     import planes_tuya
     import pausas_tuya
     import programaciones
+    import comedero as modulo_comedero
+    import nube_tuya
     import base64
     ruta_pausados = ruta_pausados or pausados.ruta_por_defecto()
     ruta_pausas_tuya = ruta_pausas_tuya or pausas_tuya.ruta_por_defecto()
@@ -923,7 +925,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def volver_pendientes():
         """Una pasada: reactiva todo lo que ya tenía que volver."""
         with CANDADO_VOLVER:
-            for hacer in (reactivar_vencidos, reactivar_planes_vencidos, reactivar_horarios_nube_vencidos):
+            for hacer in (reactivar_vencidos, reactivar_planes_vencidos, reactivar_horarios_nube_vencidos, reactivar_comidas):
                 try:
                     hacer()
                 except Exception:
@@ -1308,7 +1310,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         hechos = []
         for e in lista:
             vuelve = datetime.datetime.fromisoformat(e["vuelve"])
-            if e["dato"] == "horario" or e.get("fallo") or vuelve > ahora or not a_tiempo(vuelve):
+            if e["dato"] in ("horario", "comida") or e.get("fallo") or vuelve > ahora or not a_tiempo(vuelve):
                 continue
             luz = POR_NOMBRE.get(e["luz"])
             if luz is not None and getattr(luz, "planes_nube", False) \
@@ -1505,10 +1507,28 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 pass
         return filas, None
 
+    ZONA_CASA = {}
+
+    def zona_de(luz, lista):
+        """La zona horaria de la luz. Sin ningún horario todavía, la de los horarios de las otras Tuya."""
+        if lista:
+            return horarios_tuya.zona(lista)
+        for otra in LUCES if not ZONA_CASA else []:
+            if otra.nombre == luz.nombre or not getattr(otra, "horarios_nube", False):
+                continue
+            try:
+                z = horarios_tuya.zona(horarios_tuya.lista_de_horarios(otra.leer_horarios_nube()))
+            except Exception:
+                continue
+            if z:
+                ZONA_CASA["zona"] = z
+                break
+        return ZONA_CASA.get("zona")
+
     def datos_horarios_nube(luz, lista):
         filas, aviso = vista_horarios_nube(luz, lista)
         return {"horarios": filas, "huella_horarios": horarios_tuya.huella(lista),
-                "puede_crear": horarios_tuya.zona(lista) is not None, "horarios_aviso": aviso,
+                "puede_crear": zona_de(luz, lista) is not None, "horarios_aviso": aviso,
                 "color_editable": con_color(luz)}
 
     def luz_con_horarios_nube(i):
@@ -1582,7 +1602,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         def armar(lista):
             ahora = datetime.datetime.now()
             if n is None:
-                cuerpo = horarios_tuya.cuerpo_nuevo(datos, horarios_tuya.zona(lista), ahora, con_color(luz))
+                cuerpo = horarios_tuya.cuerpo_nuevo(datos, zona_de(luz, lista), ahora, con_color(luz))
                 return pasos_crear(luz, cuerpo, {horarios_tuya.id_de(h) for h in lista})
             h = horarios_tuya.buscar(lista, n)
             cuerpo = horarios_tuya.cuerpo_editado(h, datos, horarios_tuya.zona(lista), ahora, con_color(luz))
@@ -1634,16 +1654,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 return problema(p)
             return jsonify(nota="", **datos_horarios_nube(luz, lista))  # vista_horarios_nube limpia su pausa
 
-    @app.post("/api/luces/<int:i>/horarios-nube/volver")
-    def horario_nube_volver(i):
-        # Después de un problema: deshace lo que se pudo hacer (con los mismos resguardos)
-        luz = luz_con_horarios_nube(i)
-        datos = request.get_json(silent=True) or {}
-        guardado = VOLVER_H.get(datos.get("volver")) if isinstance(datos.get("volver"), str) else None
-        if luz is None or guardado is None or guardado[0] != luz.nombre:
-            return error("Ya no se puede volver desde acá: usá el respaldo.", 404)
-        accion = guardado[1]
-
+    def armar_volver(luz, accion):
+        """Los pasos para deshacer lo que quedó a medias."""
         def armar(lista):
             timer_id = accion.get("timer_id") or accion["cuerpo"]["timer_id"]
             h = por_id(lista, timer_id)
@@ -1657,10 +1669,19 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             if accion.get("apagar"):
                 pasos += pasos_estado(luz, timer_id, False)
             return pasos
+        return armar
 
+    @app.post("/api/luces/<int:i>/horarios-nube/volver")
+    def horario_nube_volver(i):
+        # Después de un problema: deshace lo que se pudo hacer (con los mismos resguardos)
+        luz = luz_con_horarios_nube(i)
+        datos = request.get_json(silent=True) or {}
+        guardado = VOLVER_H.get(datos.get("volver")) if isinstance(datos.get("volver"), str) else None
+        if luz is None or guardado is None or guardado[0] != luz.nombre:
+            return error("Ya no se puede volver desde acá: usá el respaldo.", 404)
         with CANDADOS_NUBE[luz.nombre]:
             try:
-                lista = escribir_horario_nube(luz, None, armar, "volver horario")
+                lista = escribir_horario_nube(luz, None, armar_volver(luz, guardado[1]), "volver horario")
             except Problema as p:
                 return problema(p)
             VOLVER_H.pop(datos["volver"], None)
@@ -1797,7 +1818,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             if h is None:
                 return {**p, "hace": "nada", "nota": "Su horario ya no estaba en la luz."}
             return {**p, "hace": "sacar", "pasos": pasos_borrar(luz, horarios_tuya.id_de(h))}
-        zona = horarios_tuya.zona(lista)
+        zona = zona_de(luz, lista)
         if h is None:
             cuerpo = horarios_tuya.cuerpo_nuevo(deseo, zona, ahora, con_color(luz))
             igual = next((x for x in lista if x.get("enable") is True and horarios_tuya.id_de(x)
@@ -2222,6 +2243,228 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         except Exception as e:
             return error(*texto_falla(e))
         return jsonify(reloj=horarios.reloj(nuevo, datetime.datetime.now()))
+
+    # ---------- comedero ----------
+    # Va por la nube y es aparte de las luces: ni grupos, ni moods, ni Deshacer
+
+    comedero = modulo_comedero.Servidor(modulo_comedero.ComederoDemo() if demo else modulo_comedero.Comedero(nube_tuya))
+    app.comedero = comedero
+
+    @app.get("/api/comedero")
+    def ver_comedero():
+        """{comedero: la vista o null}. Sin claves de la nube, null: no hay tarjeta."""
+        try:
+            return jsonify(comedero=comedero.leer())
+        except horarios_tuya.ErrorNube as e:
+            if e.tipo == "config":
+                return jsonify(comedero=None)
+            return error(str(e), 502)
+
+    @app.post("/api/comedero/dar")
+    def dar_de_comer():
+        datos = request.get_json(silent=True) or {}
+        try:
+            return jsonify(antes=comedero.dar(datos.get("porciones")))
+        except ValueError as e:
+            return error(str(e), 400)
+        except modulo_comedero.NoSeMando as e:
+            return error(f"No se le dio de comer. {e}", 409)
+        except modulo_comedero.NoSeSabe as e:
+            return error(str(e), 504)
+
+    # Comidas programadas: horarios de la nube, con los mismos resguardos que los de las luces
+    # (huella, respaldo, un pedido por vez y sin reintentar, relectura)
+    CANDADO_COMIDAS = threading.Lock()
+
+    # «Solo esta vez»: se apaga y la app la prende un minuto después de esa hora. A diferencia de
+    # las luces, lo atrasado se prende igual y lo que falla se reintenta: si no, no come.
+    # En pausas_tuya.json, con dato «comida». Una vez prendida, la pausa se saca al releer; si
+    # se salteó alguna comida, queda con «aviso» hasta que se lea.
+    LUZ_COMIDAS = "(comedero)"
+    ESPERA_COMIDAS = {"desde": float("-inf")}
+
+    def pausas_comidas():
+        return [e for e in pausas_tuya.leer(ruta_pausas_tuya) if e["dato"] == "comida"]
+
+    def datos_comidas(lista, recien_escrita=False):
+        """Con el candado tomado: saca las pausas que ya no hacen falta."""
+        ahora, avisos = datetime.datetime.now(), []
+        filas = modulo_comedero.comidas(lista, ahora)
+        try:
+            for e in pausas_comidas():
+                if e.get("aviso"):
+                    avisos.append(e["aviso"])
+                    continue
+                apagada = next((f for f in filas if f["activo"] is False and "pausa" not in f
+                                and horarios_tuya.contenido(lista[f["n"]]) == e["contenido"]), None)
+                if apagada:
+                    vuelve = datetime.datetime.fromisoformat(e["vuelve"])
+                    apagada["pausa"] = {"vuelve": texto_fecha(vuelve), "motivo": e.get("fallo") or "",
+                                        "falta": max(0, int((vuelve - ahora).total_seconds()))}
+                elif lista or recien_escrita:  # una lista vacía puede ser una respuesta rara de la nube
+                    pausas_tuya.quitar(ruta_pausas_tuya, lambda x, i=e["id"]: x["id"] == i)
+        except (OSError, pausas_tuya.PausasIlegibles) as e:
+            avisos.append(f"No se pudo leer pausas_tuya.json ({e}): las comidas apagadas solo esta vez no vuelven solas.")
+        return {"comidas": filas, "avisos": avisos, "huella": horarios_tuya.huella(lista),
+                "puede_crear": horarios_tuya.zona(lista) is not None}
+
+    def reactivar_comidas(ahora=None):
+        ahora = ahora or datetime.datetime.now()
+        try:
+            tocan = [e for e in pausas_comidas()
+                     if not e.get("fallo") and datetime.datetime.fromisoformat(e["vuelve"]) <= ahora]
+        except (OSError, pausas_tuya.PausasIlegibles):
+            return
+        if not tocan or time.monotonic() - ESPERA_COMIDAS["desde"] < 300:
+            return
+        with CANDADO_COMIDAS:
+            for e in tocan:
+                info = {}
+
+                def armar(lista):
+                    if not lista:
+                        raise Problema("La nube no informó las comidas.")
+                    iguales = [k for k, h in enumerate(lista) if horarios_tuya.contenido(h) == e["contenido"]]
+                    if not iguales or any(lista[k].get("enable") is True for k in iguales):
+                        return []  # la cambiaron o ya está prendida
+                    modulo_comedero.controlar_prender(lista, iguales[0], ahora)
+                    info["comida"] = lista[iguales[0]]
+                    return pasos_estado(comedero.comedero, horarios_tuya.id_de(lista[iguales[0]]), True)
+
+                try:
+                    try:
+                        escribir_horario_nube(comedero.comedero, None, armar, "reactivar comida sola")
+                        cambios = {}
+                        if info:
+                            siguiente = horarios_tuya.proxima_vuelta(info["comida"], datetime.datetime.fromisoformat(e["vuelve"]))
+                            if siguiente is not None and siguiente <= ahora:
+                                cambios = {"fallo": "listo", "aviso": f"La comida de las {info['comida'].get('time')} siguió apagada "
+                                           "más de una vez y recién ahora se volvió a prender: revisá si comió."}
+                    except Problema as p:
+                        if p.codigo != 400:
+                            raise
+                        cambios = {"fallo": str(p)}
+                    if cambios:
+                        pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], cambios)
+                    else:
+                        pausas_tuya.quitar(ruta_pausas_tuya, lambda x: x["id"] == e["id"])
+                except Exception:  # sin internet, por ejemplo: sigue pendiente y se reintenta
+                    ESPERA_COMIDAS["desde"] = time.monotonic()
+                    return
+
+    app.reactivar_comidas = reactivar_comidas
+
+    def escribir_comidas(huella, armar, motivo, al_terminar=None):
+        aparato = comedero.comedero
+        with CANDADO_COMIDAS:
+            try:
+                if not aparato.nombre:
+                    return error("No hay un comedero en la cuenta.", 404)
+                lista = escribir_horario_nube(aparato, huella, armar, motivo)
+                if al_terminar:
+                    try:
+                        al_terminar()
+                    except (OSError, pausas_tuya.PausasIlegibles):
+                        pass  # datos_comidas lo avisa
+                return jsonify(**datos_comidas(lista, recien_escrita=True))
+            except Problema as p:
+                return problema(p)
+            except horarios_tuya.ErrorNube as e:
+                return error(f"{e} No se cambió nada.", 502)
+
+    @app.get("/api/comedero/comidas")
+    def ver_comidas():
+        with CANDADO_COMIDAS:  # nunca en medio de un cambio
+            try:
+                return jsonify(**datos_comidas(lista_nube(comedero.comedero)))
+            except Problema as p:
+                return problema(p)
+
+    @app.post("/api/comedero/comidas/enterado")
+    def enterado_comidas():
+        try:
+            pausas_tuya.quitar(ruta_pausas_tuya, lambda e: e["dato"] == "comida" and bool(e.get("aviso")))
+        except (OSError, pausas_tuya.PausasIlegibles):
+            return error("No se pudo guardar.", 500)
+        return jsonify(ok=True)
+
+    @app.post("/api/comedero/comidas/guardar")
+    def guardar_comida():
+        # Crear (n = null) o editar (hora, días y porciones)
+        datos = request.get_json(silent=True) or {}
+        pedido = pedido_horario(datos, n_opcional=True)
+        if pedido is None:
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+        aparato, info = comedero.comedero, {}
+
+        def armar(lista):
+            cuerpo = modulo_comedero.cuerpo_comida(lista, datos, datetime.datetime.now(), n)
+            if n is None:
+                return pasos_crear(aparato, cuerpo, {horarios_tuya.id_de(h) for h in lista})
+            h = horarios_tuya.buscar(lista, n)
+            if horarios_tuya.coincide(h, cuerpo):
+                return []
+            apagada = h.get("enable") is False
+            despues = dict(h, **{k: v for k, v in cuerpo.items() if k != "timer_id"})
+            info.update(antes=horarios_tuya.contenido(h), despues=horarios_tuya.contenido(despues),
+                        vuelve=horarios_tuya.proxima_vuelta(despues, datetime.datetime.now()))
+            return pasos_editar(aparato, cuerpo, apagada,
+                                {"tipo": "editar", "cuerpo": horarios_tuya.cuerpo_de(h), "apagar": apagada})
+
+        def seguir_pausa():
+            # Si estaba apagada solo esta vez, la pausa sigue con la comida cambiada
+            for e in pausas_comidas() if info else []:
+                if e["contenido"] == info["antes"] and not e.get("aviso"):
+                    pausas_tuya.actualizar(ruta_pausas_tuya, e["id"], {
+                        "contenido": info["despues"], "fallo": None, "vuelve": info["vuelve"].isoformat(timespec="seconds")})
+
+        return escribir_comidas(huella, armar, "crear comida" if n is None else "editar comida", seguir_pausa)
+
+    @app.post("/api/comedero/comidas/activo")
+    def activar_comida():
+        datos = request.get_json(silent=True) or {}
+        pedido, activo, solo = pedido_horario(datos), datos.get("activo"), datos.get("solo_esta_vez", False)
+        if pedido is None or not isinstance(activo, bool) or not isinstance(solo, bool) or (activo and solo):
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+
+        def armar(lista):
+            h = horarios_tuya.buscar(lista, n)
+            if h.get("enable") is activo:
+                return []
+            if solo:
+                vuelve = horarios_tuya.proxima_vuelta(h, datetime.datetime.now())
+                if vuelve is None:
+                    raise horarios_tuya.ErrorHorario("Es de una sola vez: solo se puede apagar hasta que la prendas.")
+                # Se anota antes de apagar: si algo se corta en el medio, igual vuelve
+                try:
+                    pausas_tuya.agregar(ruta_pausas_tuya, LUZ_COMIDAS, "comida", horarios_tuya.contenido(h), vuelve)
+                except (OSError, pausas_tuya.PausasIlegibles):
+                    raise horarios_tuya.ErrorHorario("No se pudo anotar cuándo vuelve: no se apagó.")
+            if activo:
+                modulo_comedero.controlar_prender(lista, n, datetime.datetime.now())
+            return pasos_estado(comedero.comedero, horarios_tuya.id_de(h), activo)
+
+        return escribir_comidas(huella, armar, "prender comida" if activo else "apagar comida")
+
+    @app.post("/api/comedero/comidas/borrar")
+    def borrar_comida():
+        pedido = pedido_horario(request.get_json(silent=True) or {})
+        if pedido is None:
+            return error("Pedido no válido.", 400)
+        n, huella = pedido
+        return escribir_comidas(huella, lambda l: pasos_borrar(comedero.comedero, horarios_tuya.id_de(horarios_tuya.buscar(l, n))),
+                                "borrar comida")
+
+    @app.post("/api/comedero/comidas/volver")
+    def volver_comida():
+        cual = (request.get_json(silent=True) or {}).get("volver")
+        guardado = VOLVER_H.get(cual) if isinstance(cual, str) else None
+        if guardado is None or guardado[0] != comedero.comedero.nombre:
+            return error("Ya no se puede volver desde acá: revisá las comidas.", 404)
+        VOLVER_H.pop(cual, None)
+        return escribir_comidas(None, armar_volver(comedero.comedero, guardado[1]), "volver comida")
 
     # ---------- grupos ----------
 
