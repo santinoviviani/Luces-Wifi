@@ -99,7 +99,8 @@ pip install flask tinytuya flux_led
 ```
 
 `flask` es para el servidor local, `tinytuya` para las luces Tuya y `flux_led` para la
-Magic Home. Para pasar las luces al celular hace falta además `segno` (dibuja el QR).
+Magic Home. Para «Pasar al celular» hace falta además `segno` (dibuja el QR);
+el `.exe` ya lo trae.
 
 Lo más simple es agregar las luces desde la app: el «+» al lado de «Luces», y «Buscar Magic Home» o
 «Agregar de SmartLife», que guía paso a paso. Los puntos 1 a 4 son la forma a mano; con la guía no hacen falta.
@@ -252,21 +253,17 @@ avisos corren en la compu, sin celular: `gradle :app:testDebugUnitTest`.
 ### Pasar tus luces al celular
 
 Recién instalada, la app muestra luces simuladas: las claves nunca van adentro del APK.
-Para traer las tuyas, con la compu ya configurada y el celular en la misma WiFi:
+Para traer las tuyas, con la compu ya configurada y el celular en la misma WiFi, tocá en la compu
+el botón «Vincular» de arriba y después «Pasar al celular».
 
-```powershell
-pip install segno
-python pasar_al_celular.py
-```
-
-Se abre un QR en la compu. Al escanearlo, el celular ofrece «Traer mis luces» y la app
+Aparece un QR. Al escanearlo, el celular ofrece «Traer mis luces» y la app
 pregunta antes de guardar nada. Es una copia: si después cambia una clave o una IP, hay
 que repetirlo, y eso reemplaza los moods y grupos del celular (si está vinculado, se juntan).
 
 ### Vincular la compu y el celular
 
 1. En la compu, tocá el botón «Vincular» de arriba y escribí en GitHub el código que aparece.
-2. Pasá las luces al celular como arriba: el QR lleva también el vínculo.
+2. Ahí mismo, tocá «Pasar al celular»: el QR lleva también el vínculo.
 
 Los datos van a una nota secreta de tu cuenta de GitHub, cifrados con una clave que GitHub no tiene.
 El permiso alcanza a tus notas («gists»), no a tus repositorios.
@@ -294,7 +291,7 @@ los moods y las programaciones del celular.
 - `comedero.py`: el comedero y sus comidas programadas.
 - `programaciones.py`: horarios de varias luces a la vez.
 - `respaldos.py`: guarda una copia de los horarios antes de cada cambio.
-- `android/`: la app para Android. `pasar_al_celular.py`: le pasa las luces.
+- `android/`: la app para Android. `pasar_al_celular.py`: el pase de las luces con el QR.
 - `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
 - `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
 - `tools/`: `leer_*.py`, `agregar_living.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`,

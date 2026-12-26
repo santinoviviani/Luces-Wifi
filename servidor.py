@@ -57,7 +57,7 @@ class Puerta:
 
 
 def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None, volver_tarde=False,
-              vinculo=None, avisos=None, puerta=None):
+              vinculo=None, avisos=None, puerta=None, pase=None):
     if demo:
         # grupos.py importa de luces_lib: en demo, que use las luces simuladas
         # (no se lee devices.json ni se manda nada a la red)
@@ -2814,7 +2814,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def vista_vinculo():
         if el_vinculo is None:
             return jsonify(disponible=False, arranque=ARRANQUE)
-        return jsonify(**el_vinculo.vista(), arranque=ARRANQUE, celular=EN_CELULAR, luces=LUCES_AFUERA["cambios"], marca=marca_vinculo())
+        return jsonify(**el_vinculo.vista(), arranque=ARRANQUE, celular=EN_CELULAR, luces=LUCES_AFUERA["cambios"], marca=marca_vinculo(),
+                       pase=el_pase is not None)
 
     def marca_vinculo():
         """Cambia cuando la pantalla tiene algo nuevo para mostrar."""
@@ -2850,6 +2851,33 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return error("No se pudo cambiar el vínculo", 500)
         return vista_vinculo()
 
+    # ---------- pasar las luces al celular con un QR (pasar_al_celular.py) ----------
+
+    # Ni en el celular ni en la demo, que no lee claves (las pruebas pasan un Pase con datos falsos en `pase`)
+    el_pase = pase
+    if pase is None and not demo and not EN_CELULAR:
+        import pasar_al_celular
+        el_pase = pasar_al_celular.Pase()
+
+    @app.get("/api/pase")
+    def ver_pase():
+        return jsonify(el_pase.vista()) if el_pase else error("No se puede pasar desde acá", 400)
+
+    @app.post("/api/pase/<que>")
+    def cambiar_pase(que):
+        if el_pase is None or que not in ("empezar", "cancelar"):
+            return error("No se puede pasar desde acá", 400)
+        from pasar_al_celular import ErrorPase
+        try:
+            if que == "empezar":
+                return jsonify(qr=el_pase.empezar().decode(), **el_pase.vista())
+            el_pase.cancelar()
+        except ErrorPase as e:
+            return error(str(e), 502)
+        except Exception as e:  # sin detalles: podrían tener datos privados
+            return error(f"No se pudo armar el QR ({type(e).__name__})", 500)
+        return jsonify(el_pase.vista())
+
     # ---------- mis luces: agregar, renombrar y quitar ----------
 
     import lista_luces
@@ -2860,6 +2888,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
 
     def cerrar():
         CERRADA.set()
+        if el_pase is not None:
+            el_pase.cancelar()
         HAY_QUE_SINCRONIZAR.set()
         if los_avisos is not None:
             los_avisos.terminar()

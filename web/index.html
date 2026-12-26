@@ -364,8 +364,22 @@
     <output id="vinculo-codigo" class="vinculo-codigo" hidden></output>
     <p id="vinculo-error" class="est-error" role="status"></p>
     <div class="botones">
+      <button type="button" id="vinculo-pasar" class="boton" hidden>Pasar al celular</button>
       <button type="button" id="vinculo-cerrar" class="boton">Cerrar</button>
       <button type="button" id="vinculo-si" class="boton principal"></button>
+    </div>
+  </dialog>
+
+  <!-- El QR para llevar las luces, los moods, los grupos y el vínculo al celular -->
+  <dialog id="dialogo-pase" class="dialogo" aria-labelledby="pase-titulo">
+    <h3 id="pase-titulo"></h3>
+    <p id="pase-texto" class="tenue" role="status"></p>
+    <img id="pase-qr" class="pase-qr" alt="Código QR para escanear con el celular" hidden>
+    <p id="pase-pie" class="tenue"></p>
+    <p id="pase-error" class="est-error" role="alert"></p>
+    <div class="botones">
+      <button type="button" id="pase-otro" class="boton">Otro código</button>
+      <button type="button" id="pase-cerrar" class="boton principal">Cancelar</button>
     </div>
   </dialog>
 

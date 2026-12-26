@@ -5265,8 +5265,8 @@ function dibujarVinculo() {
     : v.vinculado
     ? vinculo.desvincular ? ["¿Desvincular este equipo?", "Lo que tenés queda. Deja de recibir los cambios del otro.", "Desvincular"]
       : ["Vinculado", (v.error ? "" : v.hace === null ? "Sincronizando…" : v.hace < 60 ? "Todo al día." : `Al día hace ${Math.round(v.hace / 60)} min.`)
-          + (v.celular || v.error ? "" : " Para sumar el celular, pasale las luces con el QR."), "Desvincular…"]
-    : v.celular ? ["Vincular", "Se empieza en la compu: vinculala y después pasá las luces al celular con el QR.", ""]
+          + (v.celular || v.error ? "" : " Para sumar el celular, tocá «Pasar al celular»."), "Desvincular…"]
+    : v.celular ? ["Vincular", "Se empieza en la compu: vinculala y después tocá «Pasar al celular».", ""]
     : ["Vincular la compu y el celular", "Los moods, grupos, horarios de varias luces y el orden quedan iguales en los dos. Se guardan cifrados en tu cuenta de GitHub.", "Vincular"];
   elVin("titulo").textContent = titulo;
   elVin("texto").textContent = texto;
@@ -5277,7 +5277,77 @@ function dibujarVinculo() {
   elVin("si").textContent = si;
   elVin("si").classList.toggle("principal", !v.vinculado || vinculo.desvincular);
   elVin("cerrar").textContent = v.pedido || vinculo.desvincular ? "Cancelar" : "Cerrar";
+  elVin("pasar").hidden = !v.pase || Boolean(v.pedido) || vinculo.desvincular;
 }
+
+// ---------- pasar al celular: el QR ----------
+// Sirve una vez y vence a los 10 minutos. Al cerrar la ventana se corta. El QR lleva la llave de las
+// luces: se borra de la pantalla apenas deja de servir.
+
+const dialogoPase = document.getElementById("dialogo-pase");
+const elPase = (id) => document.getElementById("pase-" + id);
+let relojPase = null, turnoPase = 0;
+
+function dibujarPase(estado, { qr = "", resta = 0, error = "" } = {}) {
+  const [titulo, texto] = {
+    armando: ["Pasar al celular", "Armando el código…"],
+    esperando: ["Pasar al celular", "Con el celular en la misma wifi y Hi-lights instalada, escanealo con la cámara y tocá «Traer mis luces»."],
+    listo: ["Listo", "El celular ya tiene tus luces. El código ya no sirve."],
+    vencido: ["El código venció", "No se pasó nada. Podés pedir otro."],
+    error: ["No se pudo pasar", ""],
+  }[estado];
+  elPase("titulo").textContent = titulo;
+  if (elPase("texto").textContent !== texto) elPase("texto").textContent = texto;
+  if (qr) elPase("qr").src = "data:image/svg+xml," + encodeURIComponent(qr);
+  if (estado !== "esperando") elPase("qr").removeAttribute("src");
+  elPase("qr").hidden = estado !== "esperando";
+  elPase("pie").textContent = estado === "esperando"
+    ? `No lo compartas: da acceso a tus luces. Vence en ${Math.floor(resta / 60)}:${String(resta % 60).padStart(2, "0")}.` : "";
+  elPase("error").textContent = error;
+  elPase("otro").hidden = estado !== "vencido" && estado !== "error";
+  elPase("cerrar").textContent = estado === "armando" || estado === "esperando" ? "Cancelar" : "Cerrar";
+}
+
+async function empezarPase() {
+  const turno = ++turnoPase;
+  clearTimeout(relojPase);
+  dibujarPase("armando");
+  try {
+    const r = await api("/api/pase/empezar", {});
+    if (turno !== turnoPase) { // se cerró mientras se armaba
+      if (!dialogoPase.open) api("/api/pase/cancelar", {}).catch(() => {});
+      return;
+    }
+    dibujarPase(r.estado, r);
+    relojPase = setTimeout(() => mirarPase(turno), 1000);
+  } catch (e) {
+    if (turno === turnoPase) dibujarPase("error", { error: e.message });
+  }
+}
+
+async function mirarPase(turno) {
+  let r = null;
+  try {
+    r = await api("/api/pase");
+  } catch { /* se vuelve a preguntar */ }
+  if (turno !== turnoPase) return;
+  if (r) dibujarPase(r.estado === "no" ? "vencido" : r.estado, r);
+  if (!r || r.estado === "esperando") relojPase = setTimeout(() => mirarPase(turno), 1000);
+}
+
+elVin("pasar").addEventListener("click", () => {
+  dialogoVinculo.close();
+  dialogoPase.showModal();
+  empezarPase();
+});
+elPase("otro").addEventListener("click", empezarPase);
+elPase("cerrar").addEventListener("click", () => dialogoPase.close());
+dialogoPase.addEventListener("close", () => {
+  turnoPase++;
+  clearTimeout(relojPase);
+  elPase("qr").removeAttribute("src");
+  api("/api/pase/cancelar", {}).catch(() => {});
+});
 
 document.getElementById("boton-vinculo").addEventListener("click", () => {
   vinculo.desvincular = false;

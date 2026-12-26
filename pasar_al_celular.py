@@ -1,8 +1,9 @@
-"""Pasa las luces de esta compu a Hi-lights en el celular, por la wifi de casa. Lo corre el usuario.
+"""Pasa las luces de esta compu a Hi-lights en el celular, por la wifi de casa.
 
-Uso:  C:\\Users\\<usuario>\\herramientas-android\\venv312\\Scripts\\python.exe pasar_al_celular.py
+Lo usa la app («Pasar al celular», con la clase Pase). También se puede correr suelto, y lo corre el usuario:
+      C:\\Users\\<usuario>\\herramientas-android\\venv312\\Scripts\\python.exe pasar_al_celular.py
 
-Abre en el navegador de esta compu un QR. Al escanearlo, el celular abre una página con un botón
+Muestra un QR en esta compu. Al escanearlo, el celular abre una página con un botón
 que abre Hi-lights, y la app baja los datos y los guarda en su carpeta privada.
 - Qué pasa: de devices.json solo las luces que usa la app (nombre, ID, IP y clave), la IP de la
   Magic Home, las claves de la nube de Tuya (si están), los moods, los grupos y el vínculo (si está).
@@ -20,6 +21,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import webbrowser
 
 MINUTOS = 10
@@ -38,6 +40,10 @@ document.getElementById("b").href = "intent://traer?de=" + encodeURIComponent(lo
 </script>""" % PAQUETE
 
 
+class ErrorPase(Exception):
+    """No se puede pasar; el texto se le muestra al usuario (sin claves ni IPs)."""
+
+
 def mi_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.connect(("192.0.2.1", 9))  # no manda nada: solo elige la red en uso
@@ -45,14 +51,14 @@ def mi_ip():
 
 
 def leer_json(ruta):
-    """El contenido, o None si no existe. Si está roto, se frena sin mostrar qué tiene."""
+    """El contenido, o None si no existe. Si está roto, ErrorPase sin mostrar qué tiene."""
     try:
         with open(ruta, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        sys.exit(f"No se pudo leer {os.path.basename(ruta)}. No se pasó nada.")
+        raise ErrorPase(f"No se pudo leer {os.path.basename(ruta)}. No se pasó nada.") from None
 
 
 def juntar():
@@ -60,7 +66,7 @@ def juntar():
     try:
         import luces_lib  # lee devices.json y config_local.json; no se conecta a nada
     except Exception as e:
-        sys.exit(f"No se pudo leer la lista de luces ({type(e).__name__}): revisá devices.json.")
+        raise ErrorPase(f"No se pudo leer la lista de luces ({type(e).__name__}): revisá devices.json.") from None
     import grupos
     import moods
     import nube_tuya
@@ -98,7 +104,10 @@ def cifrar(datos):
 
 def servidor(cifrado, clave, ip, puerto=0):
     """El servidor (sin arrancar) y la dirección del QR en esta compu. srv.listo: el celular ya guardó todo."""
-    import segno
+    try:
+        import segno
+    except ImportError:
+        raise ErrorPase("Falta segno, que dibuja el QR. En una terminal: python -m pip install segno") from None
     ruta, ruta_qr = "/" + secrets.token_urlsafe(9), "/qr-" + secrets.token_urlsafe(9)
 
     class Pedido(http.server.BaseHTTPRequestHandler):
@@ -125,12 +134,10 @@ def servidor(cifrado, clave, ip, puerto=0):
             elif self.path == ruta + "/datos":
                 self.mandar("application/octet-stream", cifrado)
             elif self.path == ruta_qr and self.client_address[0] == "127.0.0.1":
-                qr = io.BytesIO()
-                segno.make(f"http://{ip}:{srv.server_port}{ruta}#{clave}").save(qr, kind="svg", scale=7, border=3, xmldecl=False)
                 self.mandar("text/html; charset=utf-8", (
                     "<!doctype html><meta charset='utf-8'><title>Hi-lights</title><body style='margin:0;min-height:100vh;display:grid;"
                     "place-content:center;justify-items:center;font:18px system-ui;background:#fff;color:#111'>"
-                    "<p>Escanealo con la cámara del celular, en la wifi de casa.</p>").encode() + qr.getvalue() +
+                    "<p>Escanealo con la cámara del celular, en la wifi de casa.</p>").encode() + srv.dibujo() +
                     "<p>No le saques foto ni lo compartas: tiene la llave de tus luces.</p>".encode())
             else:
                 self.send_error(404)
@@ -148,18 +155,76 @@ def servidor(cifrado, clave, ip, puerto=0):
 
     srv = Servidor(("0.0.0.0", puerto), Pedido)
     srv.listo = threading.Event()
+
+    def dibujo():
+        qr = io.BytesIO()
+        segno.make(f"http://{ip}:{srv.server_port}{ruta}#{clave}").save(qr, kind="svg", scale=7, border=3, xmldecl=False)
+        return qr.getvalue()
+    srv.dibujo = dibujo
     return srv, f"http://127.0.0.1:{srv.server_port}{ruta_qr}"
 
 
-def main():
-    datos = juntar()
+def arrancar(datos, ip=None, puerto=8768):
+    """El servidor andando y la dirección del QR."""
+    try:
+        ip = ip or mi_ip()
+    except OSError:
+        raise ErrorPase("Esta compu no está en una red. Conectala a la wifi de casa.") from None
     clave, cifrado = cifrar(datos)
     # El mismo puerto con el que se comparte el APK, si está libre: el firewall ya lo conoce
     try:
-        srv, qr = servidor(cifrado, clave, mi_ip(), 8768)
+        srv, qr = servidor(cifrado, clave, ip, puerto)
     except OSError:
-        srv, qr = servidor(cifrado, clave, mi_ip())
+        srv, qr = servidor(cifrado, clave, ip)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, qr
+
+
+class Pase:
+    """El pase desde la app: uno por vez. Se corta al cancelar, al terminar o a los 10 minutos."""
+
+    def __init__(self, juntar=juntar, ip=None, puerto=8768, segundos=MINUTOS * 60):
+        self.juntar, self.ip, self.puerto, self.segundos = juntar, ip, puerto, segundos
+        self.candado = threading.Lock()
+        self.srv, self.estado, self.hasta = None, "no", 0
+
+    def empezar(self):
+        """El QR (SVG, bytes)."""
+        with self.candado:
+            self._cortar("no")
+            srv, _ = arrancar(self.juntar(), self.ip, self.puerto)
+            self.srv, self.estado, self.hasta = srv, "esperando", time.monotonic() + self.segundos
+        threading.Thread(target=self._vigilar, args=(srv,), daemon=True, name="pase").start()
+        return srv.dibujo()
+
+    def _vigilar(self, srv):
+        listo = srv.listo.wait(self.segundos)
+        with self.candado:
+            if self.srv is srv:
+                self._cortar("listo" if listo else "vencido")
+
+    def _cortar(self, estado):
+        srv, self.srv, self.estado = self.srv, None, estado
+        if srv:
+            srv.listo.set()  # lo que llegue desde ahora se rechaza
+            srv.shutdown()
+            srv.server_close()
+
+    def cancelar(self):
+        with self.candado:
+            self._cortar("no")
+
+    def vista(self):
+        with self.candado:
+            return {"estado": self.estado, "resta": max(0, round(self.hasta - time.monotonic())) if self.srv else 0}
+
+
+def main():
+    try:
+        datos = juntar()
+        srv, qr = arrancar(datos)
+    except ErrorPase as e:
+        sys.exit(str(e))
     print("Para pasar: " + ", ".join({"luces.json": "la lista de luces", "devices.json": f"{len(datos['devices.json'])} luces Tuya", "config_local.json": "la Magic Home",
                                       "luces_tuya.json": "las luces de SmartLife agregadas desde la app",
                                       "moods.json": "los moods", "grupos.json": "los grupos",

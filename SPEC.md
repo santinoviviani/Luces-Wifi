@@ -183,6 +183,11 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Pasar al celular desde la app (0.31; probado por Tino con sus luces y su celular el 26/12/2026)
+- En la compu, «Vincular» y «Pasar al celular» muestran el QR en una ventana de la app. También sin estar vinculado. Es el mismo pase cifrado de `pasar_al_celular.py` (clase `Pase`), que sigue andando suelto.
+- Uno por vez, sirve una vez y vence a los 10 minutos. Al cerrar la ventana o la app se corta. La pantalla dice cuándo el celular terminó de guardar.
+- No está en la demo (no lee claves) ni en el celular. El QR no se guarda en ningún lado.
+
 ### Guía para agregar las luces de SmartLife (0.30; probada por Tino en el celular el 26/12/2026)
 - «+», «Agregar de SmartLife»: siete pantallas (qué hace falta, cuenta, proyecto, servicios, vincular, claves, elegir). En la compu cada una abre la página de Tuya; en el celular dice la dirección, porque hay que escanear un código con ese mismo celular.
 - Usa el camino oficial, la cuenta de desarrollador de Tuya. No se usa el QR de Home Assistant: es el identificador de otra app.
