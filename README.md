@@ -38,7 +38,8 @@ Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas,
 comedero de la mascota.
 Anda en Windows y en Android, sin anuncios ni cuentas propias. En casa, prender, apagar y
 cambiar colores va por la red local, directo a cada luz. Los horarios de las Tuya y el comedero
-van por la nube de Tuya, y fuera de casa también las luces Tuya.
+van por la nube de Tuya, y fuera de casa también las luces Tuya. Las Magic Home, fuera de casa,
+van por la nube de Magic Home si entrás a tu cuenta desde «Mis luces».
 
 ## Por qué existe
 
@@ -188,7 +189,7 @@ todo lo demás anda igual.
 Las Magic Home con color se agregan desde la app: el «+» al lado de «Luces» las busca en la WiFi. Ahí
 también se cambia el nombre de cualquier luz o se quita. La lista queda en `luces.json` (no se sube).
 
-Las de SmartLife con color también: la app trae las de la cuenta (y las que te compartieron), detecta qué
+Las de SmartLife también, con color o solo blancas: la app trae las de la cuenta (y las que te compartieron), detecta qué
 puede hacer cada una y guarda sus claves en `luces_tuya.json` (no se sube). Las que no aparecen en la WiFi
 se manejan por internet.
 
@@ -281,6 +282,7 @@ los moods y las programaciones del celular.
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
 - `grupos.py`, `moods.py`, `orden.py`: grupos, moods y en qué orden se ven.
+- `nube_magic.py`: la nube de Magic Home, para usar esas luces fuera de casa. No es oficial.
 - `luces_tuya.py`: la búsqueda de las luces de SmartLife para la guía.
 - `lista_luces.py`: qué luces hay, y la búsqueda de las Magic Home.
 - `vinculo.py`: mantiene todo eso igual en la compu y el celular, cifrado en una nota de GitHub.
@@ -331,7 +333,8 @@ los moods y las programaciones del celular.
 ## Limitaciones conocidas
 
 - Fuera de casa, las luces Tuya, sus horarios y el comedero andan por la nube de Tuya, si está
-  `tuya_nube.json`. La Magic Home y sus horarios, solo en la WiFi de casa.
+  `tuya_nube.json`. Las Magic Home, por su nube, si entraste a la cuenta; sus horarios, solo en la
+  WiFi de casa. Esa nube no es oficial y puede dejar de andar.
 - El plan gratis de Tuya tiene un cupo de pedidos por mes y hay que renovarlo cada tanto en su
   web. Por eso, en casa las luces van por la WiFi, y por la nube solo si no contestan.
 - No hay versión para iPhone, Mac ni Linux.

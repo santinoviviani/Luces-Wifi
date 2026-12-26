@@ -51,7 +51,7 @@ const quieto = matchMedia("(prefers-reduced-motion: reduce)");
 const RESORTE = CSS.supports("transition-timing-function", "linear(0, 1)")
   ? getComputedStyle(document.documentElement).getPropertyValue("--resorte").trim() : "cubic-bezier(0.34, 1.3, 0.64, 1)";
 
-const luces = []; // {id, nombre, blanco, tieneColor, controles, pedido, elegido, estado, aviso, version}
+const luces = []; // {id, nombre, blanco, tieneColor, tieneTemperatura, controles, pedido, elegido, estado, aviso, version}
 let grupos = [];
 const avisoGrupo = {}; // nombre del grupo -> texto
 const pedidoGrupo = {}; // nombre del grupo -> valores puestos mientras la orden está en camino
@@ -322,12 +322,12 @@ function htmlLuz(luz) {
   let modo = "";
   if (luz.blanco) {
     const t = c && c.temperatura != null ? c.temperatura : 50;
-    modo = `
+    modo = `${luz.tieneColor ? `
       <div class="segmento" role="group" aria-label="Modo">
         <button data-accion="modo" data-valor="white" aria-pressed="${c && c.modo === "white"}" ${bloqueada ? "disabled" : ""}>Blanco</button>
         <button data-accion="modo" data-valor="colour" aria-pressed="${c && c.modo === "colour"}" ${bloqueada ? "disabled" : ""}>Color</button>
-      </div>
-      ${enBlanco ? `
+      </div>` : ""}
+      ${luz.tieneTemperatura && (enBlanco || !luz.tieneColor) ? `
       <label class="control">
         <input type="range" class="temperatura" data-accion="temperatura" min="0" max="100" value="${t}"
                aria-label="Temperatura del blanco" ${bloqueada ? "disabled" : ""}>
@@ -4922,6 +4922,9 @@ function mostrarMisLucesError(texto) {
 }
 
 const TIPOS_LUZ = { magic: "Magic Home", tuya: "SmartLife" };
+// Las Magic Home andan fuera de casa entrando a su cuenta: [cómo está, qué hace el botón, su texto]
+const LEJOS = { no: [" · solo en casa", "magic-entrar", "Usar fuera de casa"], si: [" · también fuera de casa", "magic-salir", "Dejar solo en casa"],
+                vencido: [" · fuera de casa, hay que entrar de nuevo", "magic-entrar", "Entrar de nuevo"] };
 
 function dibujarMisLuces() {
   const d = misLuces.datos, edita = misLuces.editando;
@@ -4931,10 +4934,10 @@ function dibujarMisLuces() {
   elMis("lista").innerHTML = d.luces.map((l) => `
     <div class="mi-luz" data-id="${esc(l.id)}">
       ${edita === l.id ? formulario(l.nombre, "Guardar") : `
-      <div class="mi-luz-fila"><span class="nombre">${esc(l.nombre)}<small>${TIPOS_LUZ[l.tipo]}${l.quitada ? " · quitada" : ""}</small></span>
+      <div class="mi-luz-fila"><span class="nombre">${esc(l.nombre)}<small>${TIPOS_LUZ[l.tipo]}${l.quitada ? " · quitada" : l.lejos ? LEJOS[l.lejos][0] : ""}</small></span>
         ${l.quitada ? '<button type="button" class="boton" data-que="volver">Agregar</button>'
           : '<button type="button" class="boton" data-que="editar">Renombrar</button><button type="button" class="boton peligro" data-que="quitar">Quitar</button>'}
-      </div>`}
+      </div>${l.lejos && !l.quitada ? `<div class="mi-luz-fila"><button type="button" class="boton" data-que="${LEJOS[l.lejos][1]}">${LEJOS[l.lejos][2]}</button></div>` : ""}`}
     </div>`).join("");
   const nuevas = (misLuces.halladas || []).filter((h) => !h.ya);
   elMis("halladas").innerHTML = nuevas.map((h) => `
@@ -5028,6 +5031,10 @@ dialogoMisLuces.addEventListener("click", (e) => {
     fila.querySelector("input").value = boton.textContent;
   } else if (que === "probar") {
     mandarMisLuces("probar", { clave }, { nota: "Mirá cuál parpadea…", recarga: false });
+  } else if (que === "magic-entrar") {
+    abrirMagic(id);
+  } else if (que === "magic-salir") {
+    mandarMisLuces("magic-salir", { id }, { recarga: false }).then((r) => r && refrescarMisLuces());
   } else if (que === "volver") {
     mandarMisLuces("agregar", { id });
   } else if (que === "quitar") {
@@ -5040,6 +5047,46 @@ dialogoMisLuces.addEventListener("submit", (e) => {
   const { id, clave } = e.target.closest(".mi-luz").dataset, nombre = e.target.querySelector("input").value;
   if (id) mandarMisLuces("renombrar", { id, nombre });
   else mandarMisLuces("agregar", { clave, nombre }, { nota: "Probando la luz…" });
+});
+
+// ---------- la cuenta de Magic Home ----------
+
+const dialogoMagic = document.getElementById("dialogo-magic");
+const elMagic = (id) => document.getElementById("magic-" + id);
+let magicId = null;
+
+async function refrescarMisLuces() {
+  await cargarMisLuces();
+  dibujarMisLuces();
+  luces.filter((l) => l.estado === "no-responde").forEach((l) => releerCallada(l));
+}
+
+function abrirMagic(id) {
+  magicId = id;
+  elMagic("titulo").textContent = `Usar ${misLuces.datos.luces.find((l) => l.id === id).nombre} fuera de casa`;
+  elMagic("contrasena").value = elMagic("error").textContent = elMagic("nota").textContent = "";
+  dialogoMagic.showModal();
+  elMagic("mail").focus();
+}
+
+elMagic("cerrar").addEventListener("click", () => dialogoMagic.close());
+dialogoMagic.addEventListener("close", () => { elMagic("contrasena").value = ""; });
+elMagic("forma").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (elMagic("si").disabled) return;
+  elMagic("si").disabled = true;
+  elMagic("error").textContent = "";
+  elMagic("nota").textContent = "Entrando…";
+  try {
+    await api("/api/mis-luces/magic-entrar", { id: magicId, mail: elMagic("mail").value, contrasena: elMagic("contrasena").value });
+    dialogoMagic.close();
+    await refrescarMisLuces();
+  } catch (x) {
+    elMagic("error").textContent = x.message;
+  } finally {
+    elMagic("nota").textContent = "";
+    elMagic("si").disabled = false;
+  }
 });
 
 // ---------- guía para agregar las luces de SmartLife ----------
@@ -5094,20 +5141,23 @@ function dibujarTuya(error = "") {
   elTuya("nota").textContent = tuya.ocupada ? (elegir && tuya.luces ? "Agregando…" : "Buscando tus luces. Puede tardar un minuto…") : "";
   elTuya("atras").hidden = tuya.paso === 0;
   elTuya("si").textContent = elegir ? (tuya.luces ? "Agregar" : "Probar de nuevo") : p.si || "Listo, seguir";
-  elTuya("si").hidden = elegir && Boolean(tuya.luces) && !tuya.luces.some((l) => l.color && !l.ya);
+  elTuya("si").hidden = elegir && Boolean(tuya.luces) && !tuya.luces.some(sirveTuya);
   dialogoTuya.querySelectorAll("button:not(#tuya-cerrar), input").forEach((b) => { b.disabled = tuya.ocupada; });
 }
+
+// Las que solo se prenden y se apagan no se agregan
+const sirveTuya = (l) => !l.ya && (l.color || l.blanco);
 
 function lucesDeTuya() {
   if (!tuya.luces) return "";
   if (!tuya.luces.length) return "<p>La cuenta no tiene luces: solo otros aparatos.</p>";
   return tuya.luces.map((l) => {
-    const detalle = l.ya ? "Ya está en la app" : !l.color ? "Solo blanco: por ahora la app no la maneja"
-      : [l.blanco ? "Color y blanco" : "Color", l.cerca ? "por la wifi" : "por internet"].join(" · ");
-    return l.ya || !l.color ? `<div class="tuya-luz"><div><span>${esc(l.nombre)}</span><small>${detalle}</small></div></div>`
+    const detalle = l.ya ? "Ya está en la app" : !sirveTuya(l) ? "Solo se prende y se apaga: la app no la maneja"
+      : [l.color ? (l.blanco ? "Color y blanco" : "Color") : l.temperatura ? "Blanco cálido y frío" : "Solo blanco", l.cerca ? "por la wifi" : "por internet"].join(" · ");
+    return !sirveTuya(l) ? `<div class="tuya-luz"><div><span>${esc(l.nombre)}</span><small>${detalle}</small></div></div>`
       : `<div class="tuya-luz" data-clave="${l.clave}"><input type="checkbox" ${l.saltear ? "" : "checked"} aria-label="Agregar ${esc(l.nombre)}">
         <div><input type="text" maxlength="40" autocomplete="off" aria-label="Nombre" value="${esc(l.nombre)}"><small>${detalle}</small></div></div>`;
-  }).join("") + (tuya.luces.some((l) => l.color && !l.ya && !l.cerca)
+  }).join("") + (tuya.luces.some((l) => sirveTuya(l) && !l.cerca)
     ? '<p class="tenue">Las que dicen «por internet» no aparecieron en esta wifi. Andan igual, un poco más lento; si están en casa, buscá de nuevo más tarde.</p>' : "");
 }
 
@@ -5431,7 +5481,7 @@ async function iniciar() {
     return;
   }
   for (const l of lista) {
-    luces.push({ id: l.id, nombre: l.nombre, blanco: l.blanco, tieneColor: l.tiene_color,
+    luces.push({ id: l.id, nombre: l.nombre, blanco: l.blanco, tieneColor: l.tiene_color, tieneTemperatura: l.tiene_temperatura,
                  tieneHorarios: l.tiene_horarios,
                  controles: null, pedido: {}, estado: "consultando", aviso: "", version: 0 });
   }

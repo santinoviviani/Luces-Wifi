@@ -141,7 +141,7 @@ def _valido(datos):
         return None
     a = datos["archivos"]
     formas = {"devices.json": list, "config_local.json": dict, "moods.json": dict, "grupos.json": dict, "tuya_nube.json": dict,
-              "vinculo.json": dict, "luces.json": dict, "luces_tuya.json": dict}
+              "vinculo.json": dict, "luces.json": dict, "luces_tuya.json": dict, "magic_nube.json": dict}
     if not {"devices.json", "luces.json"} & set(a) or any(k not in formas or not isinstance(v, formas[k]) for k, v in a.items()):
         return None
     return a
@@ -189,7 +189,7 @@ def traer(carpeta, direccion, clave):
         os.makedirs(nube, exist_ok=True)
         # La lista de luces al final: es la que dice que está todo
         for nombre in sorted(archivos, key=lambda n: n in ("devices.json", "luces.json")):
-            ruta = os.path.join(nube if nombre in ("tuya_nube.json", "vinculo.json") else datos, nombre)
+            ruta = os.path.join(nube if nombre in ("tuya_nube.json", "vinculo.json", "magic_nube.json") else datos, nombre)
             if "vinculo.json" in archivos and nombre in ("moods.json", "grupos.json") and os.path.exists(ruta):
                 continue  # los del celular no se pisan: el vínculo los junta con los de la compu
             with open(ruta + ".tmp", "w", encoding="utf-8") as f:

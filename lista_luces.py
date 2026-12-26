@@ -6,6 +6,7 @@ Se escribe recién al agregar, renombrar o quitar una luz desde la pantalla. Cad
   tipo        "magic" o "tuya"
   ip, mac     Magic Home. Con "config": la IP está en config_local.json
   en_devices, version, blanco, planes   Tuya: su nombre en devices.json (ahí está la clave) y qué puede hacer
+  solo_blanco, sin_temperatura   Tuya que no tiene color; que además no cambia entre cálido y frío
   propia      Tuya agregada desde la app: su clave está en luces_tuya.json (ver luces_tuya.py)
   quitada     no se muestra, pero se puede volver a agregar
 "renombres" es la historia de los cambios de nombre: el vínculo la pasa al otro equipo, así los

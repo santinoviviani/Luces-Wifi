@@ -343,6 +343,21 @@
     <div class="botones"><span class="espacio"></span><button type="button" id="mis-luces-cerrar" class="boton">Cerrar</button></div>
   </dialog>
 
+  <!-- La cuenta de Magic Home, para usar esa luz fuera de casa (nube_magic.py) -->
+  <dialog id="dialogo-magic" class="dialogo" aria-labelledby="magic-titulo">
+    <form id="magic-forma">
+      <h3 id="magic-titulo"></h3>
+      <p class="tenue">Entrá con tu cuenta de Magic Home. La contraseña no se guarda.</p>
+      <label class="campo"><span>Mail</span><input type="text" inputmode="email" id="magic-mail" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label class="campo"><span>Contraseña</span><input type="password" id="magic-contrasena" maxlength="200" autocomplete="off"></label>
+      <p id="magic-nota" class="tenue" role="status"></p>
+      <p id="magic-error" class="error" role="alert"></p>
+      <div class="botones"><span class="espacio"></span>
+        <button type="button" id="magic-cerrar" class="boton">Cancelar</button>
+        <button type="submit" id="magic-si" class="boton principal">Entrar</button></div>
+    </form>
+  </dialog>
+
   <!-- Guía para agregar las luces de SmartLife (luces_tuya.py) -->
   <dialog id="dialogo-tuya" class="dialogo" aria-labelledby="tuya-titulo">
     <div id="tuya-puntos" class="tuya-puntos" aria-hidden="true"></div>

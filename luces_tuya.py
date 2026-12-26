@@ -97,7 +97,7 @@ def probar_claves(access_id, access_secret):
 # ---------- qué puede hacer cada una ----------
 
 def capacidades(claves, d):
-    """{color, blanco, planes, wifi} de una luz, o None si no es una luz que se pueda prender."""
+    """{color, blanco, temperatura, planes, wifi} de una luz, o None si no es una luz que se pueda prender."""
     try:
         r = nube_tuya.pedir_con(claves, f"/v2.0/cloud/thing/{d['id']}/shadow/properties", secreto=d["id"])
         props = {p["code"]: p.get("dp_id") for p in r["properties"] if isinstance(p, dict) and p.get("code")}
@@ -106,10 +106,15 @@ def capacidades(claves, d):
     if "switch_led" not in props:
         return None
     tiene = lambda *nombres: any(n in props or n + "_v2" in props for n in nombres)
-    return {"color": tiene("colour_data"), "blanco": tiene("temp_value") and tiene("bright_value"),
-            "planes": "sleep_mode" in props and "wakeup_mode" in props,
-            # Por la wifi la app habla con números, y conoce los de los modelos nuevos (20 a 24)
-            "wifi": str(props["switch_led"]) in ("20", "None")}
+    color, brillo, temperatura = tiene("colour_data"), tiene("bright_value"), tiene("temp_value")
+    return {"color": color, "temperatura": temperatura,
+            # blanco: tiene un blanco que se puede ajustar. Con color, solo si también cambia la temperatura
+            "blanco": brillo and (temperatura or not color),
+            # Los planes de la app son de color: en una luz solo blanca no se sabe qué harían
+            "planes": color and "sleep_mode" in props and "wakeup_mode" in props,
+            # Por la wifi la app habla con números, y conoce los de los modelos nuevos (20 a 24).
+            # Sin el del modo (21), tinytuya no reconoce la luz
+            "wifi": str(props["switch_led"]) in ("20", "None") and "work_mode" in props}
 
 
 def buscar_en_wifi(luces):
@@ -128,7 +133,7 @@ def buscar_en_wifi(luces):
 
 
 def luces(claves, lista):
-    """[{id, key, nombre, ip, version, color, blanco, planes}] de las luces de la cuenta. Para el servidor:
+    """[{id, key, nombre, ip, version, color, blanco, temperatura, planes}] de las luces de la cuenta. Para el servidor:
     a la pantalla van solo el nombre y qué puede hacer."""
     salida = []
     for d in lista:
@@ -138,4 +143,4 @@ def luces(claves, lista):
     cerca = buscar_en_wifi([d for d, c in salida if c["wifi"] and d.get("local_key")])
     return [{"id": d["id"], "key": str(d.get("local_key") or ""), "nombre": str(d.get("name") or "Luz").strip()[:lista_luces.MAXIMO],
              "ip": cerca.get(d["id"], ("", ""))[0], "version": cerca.get(d["id"], ("", "3.3"))[1],
-             **{k: c[k] for k in ("color", "blanco", "planes")}} for d, c in salida]
+             **{k: c[k] for k in ("color", "blanco", "temperatura", "planes")}} for d, c in salida]

@@ -220,6 +220,9 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             return (str(e), 502) if str(e) else ("No responde", 503)
         return "Error", 500
 
+    def tiene_temperatura(luz):
+        return bool(getattr(luz, "tiene_temperatura", getattr(luz, "blanco", False)))
+
     def preparar_orden(luz, accion, datos):
         """Valida y devuelve una función sin argumentos que manda la orden."""
         if accion == "encender":
@@ -230,16 +233,18 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             p = entero(datos, 1, 100)
             return lambda: luz.brillo(p)
         if accion == "color":
+            if not getattr(luz, "tiene_color", True):
+                raise ValueError("Esta luz no tiene color")
             r, g, b = rgb(datos)
             return lambda: luz.color_al_brillo(r, g, b)
-        if accion == "modo" and getattr(luz, "blanco", False):
+        if accion == "modo" and getattr(luz, "blanco", False) and getattr(luz, "tiene_color", True):
             modo = datos.get("valor")
             if modo == "white":
                 return luz.modo_blanco
             if modo == "colour":
                 return luz.modo_color
             raise ValueError("Modo inválido")
-        if accion == "temperatura" and getattr(luz, "blanco", False):
+        if accion == "temperatura" and tiene_temperatura(luz):
             t = entero(datos, 0, 100)
             return lambda: luz.temperatura(t)
         raise ValueError("Orden desconocida")
@@ -267,7 +272,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
     def lista_luces():
         return jsonify([
             {"id": i, "nombre": luz.nombre, "blanco": bool(getattr(luz, "blanco", False)),
-             "tiene_color": bool(getattr(luz, "tiene_color", True)),
+             "tiene_color": bool(getattr(luz, "tiene_color", True)), "tiene_temperatura": tiene_temperatura(luz),
              # Horarios en la sección Horarios: los de la Magic Home o los de la nube de Tuya
              "tiene_horarios": bool(getattr(luz, "tiene_horarios", False) or getattr(luz, "horarios_nube", False))}
             for i, luz in enumerate(LUCES)
@@ -2587,6 +2592,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 valor = entero(datos, 1, 100)
             elif accion == "color":
                 valor = rgb(datos)
+                luces = [luz for luz in luces if getattr(luz, "tiene_color", True)]  # las solo blancas quedan como están
         except ValueError as e:
             return error(str(e), 400)
 
@@ -3025,9 +3031,11 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         fichas = luces_lib.leer_lista()["luces"]
         nombres_f = {f["nombre"] for f in fichas if not f.get("quitada")}
         mencionadas = dict.fromkeys(n for x in (*moods.lista, *grupos.lista) for n in x["luces"])
+        import nube_magic
         import nube_tuya
         return {"ejemplo": False, "cambiable": True, "celular": EN_CELULAR, "tuya": os.path.isfile(nube_tuya.ruta_claves()), "sugeridos": [n for n in mencionadas if n not in nombres_f][:6],
-                "luces": [{"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"], "quitada": bool(f.get("quitada"))} for f in fichas]}
+                "luces": [{"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"], "quitada": bool(f.get("quitada")),
+                           **({"lejos": nube_magic.como_esta(f["id"])} if f["tipo"] == "magic" else {})} for f in fichas]}
 
     @app.get("/api/mis-luces")
     def ver_mis_luces():
@@ -3176,6 +3184,30 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         puerta.rehacer()
         return jsonify(ok=True)
 
+    def ml_magic_entrar(datos):
+        """Entra a la cuenta de Magic Home, para usar esa luz fuera de casa. La contraseña no se guarda."""
+        import nube_magic
+        fichas = luces_lib.leer_lista()["luces"]
+        ficha = la_ficha(datos, {"luces": [f for f in fichas if f["tipo"] == "magic"]})
+        mail, contrasena = (str(datos.get(k) or "") for k in ("mail", "contrasena"))
+        if not mail.strip() or not contrasena:
+            raise ValueError("Hacen falta el mail y la contraseña.")
+        ip = luces_lib.leer_config("magic_ip")[0]
+        try:
+            halladas = nube_magic.entrar(mail.strip(), contrasena, [
+                {"id": f["id"], "mac": f.get("mac"), "ip": ip if f.get("config") else f.get("ip")}
+                for f in fichas if f["tipo"] == "magic" and not f.get("quitada")])
+        except nube_magic.ErrorMagic as e:
+            raise ValueError(str(e))
+        if ficha["id"] not in halladas:
+            raise ValueError(f"Entró, pero «{ficha['nombre']}» no está en esa cuenta. Fijate en la app Magic Home que esté con esa cuenta y conectada.")
+        return jsonify(ok=True)
+
+    def ml_magic_salir(datos):
+        import nube_magic
+        nube_magic.salir(la_ficha(datos, luces_lib.leer_lista())["id"])
+        return jsonify(ok=True)
+
     # ---------- las de SmartLife (luces_tuya.py) ----------
     PENDIENTES = {}  # las claves que se escribieron en la guía, hasta que sirvan: así no hay que pegarlas de nuevo
     HALLADAS_TUYA = {}  # clave al azar → lo que se sabe de esa luz. Ni su clave, ni su ID, ni su IP van a la pantalla
@@ -3247,7 +3279,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                 nueva = {**vieja, **({"key": h["key"]} if h["key"] else {}), **({"ip": h["ip"], "version": h["version"]} if h["ip"] else {})}
                 if nueva != vieja:
                     propias[ficha["id"]], cambio = nueva, True
-            salida.append({"clave": clave, "nombre": ficha["nombre"] if ficha else h["nombre"], "color": h["color"], "blanco": h["blanco"],
+            salida.append({"clave": clave, "nombre": ficha["nombre"] if ficha else h["nombre"], "color": h["color"], "blanco": h["blanco"], "temperatura": h["temperatura"],
                            "planes": h["planes"], "cerca": bool(h["ip"]), "ya": ficha is not None and not ficha.get("quitada")})
         if cambio:
             luces_tuya.guardar(luces_lib.ARCHIVO_TUYA, propias)
@@ -3269,8 +3301,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
             h = HALLADAS_TUYA.get(p.get("clave"))
             if h is None:
                 raise ValueError("Buscá las luces de nuevo.")
-            if not h["color"]:
-                raise ValueError(f"«{h['nombre']}» no maneja colores: por ahora la app solo usa las que sí.")
+            if not h["color"] and not h["blanco"]:
+                raise ValueError(f"«{h['nombre']}» solo se prende y se apaga: la app no la maneja.")
             ficha = ids.get(h["id"])
             if ficha is not None and not ficha.get("quitada"):
                 raise ValueError(f"Ya está: es «{ficha['nombre']}».")
@@ -3283,7 +3315,8 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
                     lista["renombres"].append(cambio)
                     ficha["nombre"] = nombre
             else:
-                ficha = {"id": lista_luces.nuevo_id(), "nombre": nombre, "tipo": "tuya", "propia": True, "blanco": h["blanco"], "planes": h["planes"]}
+                ficha = {"id": lista_luces.nuevo_id(), "nombre": nombre, "tipo": "tuya", "propia": True, "blanco": h["blanco"], "planes": h["planes"],
+                         **({} if h["color"] else {"solo_blanco": True, "sin_temperatura": not h["temperatura"]})}
                 fichas.append(ficha)
                 ids[h["id"]] = ficha
             if ficha.get("propia"):
@@ -3297,7 +3330,7 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         puerta.rehacer()
         return jsonify(ok=True)
 
-    ACCIONES_LISTA = {"tuya": ml_tuya, "agregar-tuya": ml_agregar_tuya, "abrir": ml_abrir, "propias": ml_propias, "ejemplo": ml_ejemplo, "buscar": ml_buscar, "probar": ml_probar,
+    ACCIONES_LISTA = {"magic-entrar": ml_magic_entrar, "magic-salir": ml_magic_salir, "tuya": ml_tuya, "agregar-tuya": ml_agregar_tuya, "abrir": ml_abrir, "propias": ml_propias, "ejemplo": ml_ejemplo, "buscar": ml_buscar, "probar": ml_probar,
                          "agregar": ml_agregar, "renombrar": ml_renombrar, "quitar": ml_quitar}
 
     # ---------- deshacer ----------

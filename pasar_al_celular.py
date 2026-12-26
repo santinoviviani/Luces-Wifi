@@ -69,6 +69,7 @@ def juntar():
         raise ErrorPase(f"No se pudo leer la lista de luces ({type(e).__name__}): revisá devices.json.") from None
     import grupos
     import moods
+    import nube_magic
     import nube_tuya
     import vinculo
     usados = {luz.datos[0] for luz in luces_lib.LUCES if hasattr(luz, "datos")}
@@ -91,6 +92,9 @@ def juntar():
             contenido = {k: contenido.get(k) for k in ("token", "clave", "gist")}  # el celular hace su propia primera vuelta
         if contenido is not None:
             datos[nombre] = contenido
+    fuera = nube_magic.leer_datos()  # el permiso de Magic Home, si se usa fuera de casa
+    if fuera is not None:
+        datos["magic_nube.json"] = fuera
     return datos
 
 

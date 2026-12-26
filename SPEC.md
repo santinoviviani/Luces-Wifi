@@ -183,6 +183,18 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### La Cama fuera de casa (0.33; probada por Tino con la luz real y datos móviles el 26/12/2026)
+- En «Mis luces», «Usar fuera de casa» pide el mail y la contraseña de Magic Home. La contraseña no se guarda; queda el permiso en %APPDATA%\LucesWifi\magic_nube.json, y «Dejar solo en casa» lo borra de ese equipo.
+- En casa va por la wifi. La nube se usa si no se llega: prender, apagar, color, brillo, moods, grupos y widget. Los horarios siguen solo en casa.
+- La luz se reconoce por su identificador o, si la app no lo tiene, por su dirección en la wifi. Nunca se adivina.
+- La nube de Magic Home no es oficial (`nube_magic.py`): puede cambiar o cortarse. Si el permiso vence, la app lo dice y las demás luces siguen.
+- El permiso va al celular con «Pasar al celular». Un celular con una versión anterior rechaza ese pase entero: hay que actualizarlo primero.
+
+### Luces solo blancas (0.32; probado con luces simuladas, falta una real)
+- La guía de SmartLife las agrega. La tarjeta muestra el brillo y, si la luz lo tiene, la barra de cálido a frío. Sin colores.
+- El color de un grupo no las cambia. Si un mood trae un color para una de ellas, toma solo el brillo.
+- Tienen horarios simples, sin fade: los planes de la app son de color y no se probó qué harían en una luz blanca. Los planes hechos en SmartLife para esas luces no se ven en la app.
+
 ### Pasar al celular desde la app (0.31; probado por Tino con sus luces y su celular el 26/12/2026)
 - En la compu, «Vincular» y «Pasar al celular» muestran el QR en una ventana de la app. También sin estar vinculado. Es el mismo pase cifrado de `pasar_al_celular.py` (clase `Pase`), que sigue andando suelto.
 - Uno por vez, sirve una vez y vence a los 10 minutos. Al cerrar la ventana o la app se corta. La pantalla dice cuándo el celular terminó de guardar.
@@ -193,7 +205,7 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - Usa el camino oficial, la cuenta de desarrollador de Tuya. No se usa el QR de Home Assistant: es el identificador de otra app.
 - La región no se pregunta: se prueban todos los centros de datos (Tuya cambió el de Argentina a Eastern America el 25/11/2025). Si algo falta, la guía vuelve al paso que hay que revisar, y las claves no se pegan de nuevo.
 - Las claves se guardan en tuya_nube.json recién cuando encuentran aparatos. Si ya había otras, antes se copian al lado. Si ya están, el botón va directo a las luces.
-- De cada luz mira si tiene color, blanco con temperatura y planes. Las que son solo blancas se muestran pero no se agregan. También trae las compartidas.
+- De cada luz mira si tiene color, blanco con temperatura y planes. Las que solo se prenden y se apagan se muestran pero no se agregan. También trae las compartidas.
 - La clave de cada una va en luces_tuya.json (`luces_tuya.py`); devices.json no se toca. Si no contesta por la wifi, o es de los modelos viejos, se maneja por la nube. Buscar de nuevo corrige la IP y la clave.
 - Todo es de lectura: agregar no prende ni cambia ninguna luz.
 
@@ -232,7 +244,7 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 ### Fuera de casa, las Tuya (0.25; probado solo con una nube y una lámpara falsas)
 - Prender, apagar, brillo, color, blanco, moods y grupos. En la red de casa va por la wifi, y por la nube si la luz no contesta (después sigue por la nube 1 minuto). En otra red va directo a la nube (`_hacer` en luces_lib.py). La red se compara por los tres primeros números de la IP, sin mandar nada.
 - Leer es un pedido (GET /v1.0/devices/{id}, que además dice si está conectada) y mandar, otro (POST /v1.0/iot-03/devices/{id}/commands). Después de mandar no se relee: por 4 segundos vale lo mandado, porque la nube puede contestar con lo de antes.
-- La Cama no se maneja desde afuera: su tarjeta dice «Solo en casa». Al volver a la app se prueban de nuevo las que no contestaban.
+- La Cama se maneja desde afuera desde la 0.33 (ver «La Cama fuera de casa»); sin entrar a la cuenta, su tarjeta dice «Solo en casa». Al volver a la app se prueban de nuevo las que no contestaban.
 - Falta confirmar con las luces reales: que la nube tome el color (va como texto y, si lo rechaza, como objeto) y que deje mandarle al Living, que es de otra cuenta.
 - Próximo: vincular la compu y el celular (moods, grupos y programaciones) por un repositorio privado de GitHub, cifrado; después, la Cama desde afuera.
 

@@ -3,6 +3,7 @@ import asyncio, colorsys, json, math, os, re, socket, time
 import tinytuya
 
 import lista_luces
+import nube_magic
 from horarios import MODOS_CON_BLANCO, HorariosIlegibles
 from horarios_tuya import ErrorNube
 
@@ -33,7 +34,7 @@ class SoloEnCasa(NoResponde):
 
 
 class SinNube(NoResponde):
-    # Fuera de casa, la nube de Tuya no dejó: el mensaje dice por qué (sin claves ni IDs)
+    # Fuera de casa, la nube (de Tuya o de Magic Home) no dejó: el mensaje dice por qué (sin claves ni IDs)
     pass
 
 
@@ -131,9 +132,13 @@ class LuzMagic:
         self.nombre = nombre
         self.ip = ip
         self.falta = falta  # sin IP: por qué (cada orden lo avisa y las demás luces siguen)
+        self.ficha = None
+        # Fuera de casa, si se entró a la cuenta de Magic Home (nube_magic.py)
+        self._por_nube_hasta = 0  # hasta cuándo ni probar la wifi, porque recién no llegó
+        self._crudo, self._mandado_en = None, -math.inf  # el último estado de la nube, con lo que se mandó después
 
     def _exigir_cerca(self):
-        """La Magic Home se maneja solo por la wifi de casa: en otra red se avisa enseguida."""
+        """Lo que solo anda por la wifi de casa: en otra red se avisa enseguida."""
         if misma_red(self.ip):
             return
         try:
@@ -147,7 +152,37 @@ class LuzMagic:
         Devuelve el estado de la luz como lo escribe flux_led."""
         if not self.ip:
             raise FaltaConfig(self.falta or "Falta la IP de la Magic Home en config_local.json.")
-        self._exigir_cerca()
+        if nube_magic.como_esta(self.ficha) == "no":
+            self._exigir_cerca()
+            return self._por_wifi(orden, *niveles)
+        cerca = misma_red(self.ip)
+        if cerca and time.monotonic() >= self._por_nube_hasta:
+            try:
+                return self._por_wifi(orden, *niveles)
+            except NoResponde:
+                pass  # se intenta por la nube
+        try:
+            salida = self._por_nube(orden, *niveles)
+        except nube_magic.ErrorMagic as e:
+            if cerca or e.tipo in ("conexion", "desconectada"):
+                self._por_nube_hasta = 0
+                raise NoResponde()
+            raise SinNube(str(e))
+        if cerca:
+            self._por_nube_hasta = time.monotonic() + 60
+        return salida
+
+    def _por_nube(self, orden, *niveles):
+        # Recién mandado, la nube todavía da lo de antes: vale lo que se mandó
+        if self._crudo is None or orden == "leer" and time.monotonic() - self._mandado_en > 5:
+            self._crudo = nube_magic.leer(self.ficha)
+        if orden != "leer":
+            mensajes, queda = nube_magic.armar(self._crudo, orden, *niveles)
+            nube_magic.mandar(self.ficha, mensajes)
+            self._crudo, self._mandado_en = queda, time.monotonic()
+        return nube_magic.texto(self._crudo)
+
+    def _por_wifi(self, orden, *niveles):
         from flux_led.aio import AIOWifiLedBulb
 
         async def hacer():
@@ -237,13 +272,18 @@ class LuzMagic:
         self.color(r, g, b)
 
     def leer_cerca(self):
-        """Los controles, solo si estamos en la red de casa (si no, None)."""
-        return self.leer_controles() if self.ip and misma_red(self.ip) else None
+        """Los controles, solo si estamos en la red de casa (si no, None). Nunca usa la nube."""
+        if not self.ip or not misma_red(self.ip) or time.monotonic() < self._por_nube_hasta:
+            return None
+        return self._controles(self._por_wifi("leer"))
 
     def leer_controles(self):
         # Solo lee. Si la luz contesta pero no informa color (efecto o blanco),
         # igual decimos si está prendida y dejamos el brillo sin dato.
-        salida = self._comando("leer")
+        return self._controles(self._comando("leer"))
+
+    @staticmethod
+    def _controles(salida):
         p = re.search(r"\b(ON|OFF)\b", salida)
         if not p:
             raise NoResponde()
@@ -375,18 +415,20 @@ class LuzMagic:
 
 
 class LuzTuya:
-    tiene_color = True
     # Horarios: están en la nube de Tuya (nube_tuya.py): se leen y se manejan desde ahí.
     # tiene_horarios queda para los de la Magic Home (editar, pausar, respaldos); estos van aparte.
     horarios_nube = True
     pausa_en_luz = True  # nada de la pausa de la Magic Home (pausados.py) se les aplica
 
-    def __init__(self, nombre, nombre_json, version, blanco=False, planes=False, propia=None):
+    def __init__(self, nombre, nombre_json, version, blanco=False, planes=False, propia=None,
+                 solo_blanco=False, sin_temperatura=False):
         """propia: sus datos en luces_tuya.json, si se agregó desde la app (si no, están en devices.json)."""
         self.nombre = nombre
         # planes: tiene planes de sueño y despertar (sleep_mode y wakeup_mode, por la nube)
         self.planes_nube = planes
-        self.blanco = blanco  # True si además de color tiene modo blanco
+        self.blanco = blanco  # True si tiene modo blanco
+        self.tiene_color = not solo_blanco
+        self.tiene_temperatura = blanco and not sin_temperatura
         if propia is None:
             with open(ARCHIVO_DEVICES, encoding="utf-8") as f:
                 d = next(x for x in json.load(f) if x["name"] == nombre_json)
@@ -397,6 +439,7 @@ class LuzTuya:
         self.datos = (d["id"], d["ip"], d["key"])
         # Fuera de casa va por la nube, con los mismos números (dps) que usa por la wifi
         self._por_nube_hasta = 0  # hasta cuándo ni probar la wifi, porque recién no llegó
+        self._sin_modo = False  # la nube no le conoce work_mode: si se lo mandan, rechaza la orden entera
         self._codigos = None  # {dps: (código en la nube, mínimo, máximo)}
         self._visto = {}  # el último estado que dio la nube, con lo que se mandó después
         self._visto_en = self._mandado_en = -math.inf
@@ -480,6 +523,7 @@ class LuzTuya:
             raise ErrorNube("La nube respondió el estado con un formato que la app no conoce.", "formato")
         if self._codigos is None:
             self._codigos = self._buscar_codigos(estado)
+        self._sin_modo = "work_mode" not in estado
         dps = {"20": estado["switch_led"], "21": estado.get("work_mode")}
         for dp, (codigo, _, maximo) in self._codigos.items():
             try:
@@ -523,7 +567,8 @@ class LuzTuya:
             if dp == "20":
                 orden["switch_led"] = v
             elif dp == "21":
-                orden["work_mode"] = v
+                if not self._sin_modo:
+                    orden["work_mode"] = v
             elif dp in self._codigos:
                 codigo, minimo, maximo = self._codigos[dp]
                 if dp == "24":
@@ -665,10 +710,15 @@ class LuzTuya:
         resp = self._nuevo(connection_timeout=3, connection_retry_limit=1).status()
         return self._controles(resp["dps"]) if isinstance(resp, dict) and "dps" in resp else None
 
-    @staticmethod
-    def _controles(dps):
+    def _controles(self, dps):
         if "20" not in dps:
             raise NoResponde()
+        if not self.tiene_color:
+            dps = {k: v for k, v in dps.items() if k != "24"}
+            if dps.get("21") in (None, "colour"):
+                dps["21"] = "white"
+            if not self.tiene_temperatura:
+                dps["23"] = 500  # no la tiene: va la del medio, así los moods se guardan igual
         modo = dps.get("21")
         controles = {"encendida": bool(dps["20"]), "brillo": None, "modo": modo, "temperatura": None, "color": None}
         try:
@@ -699,6 +749,9 @@ class LuzTuya:
         if not estado["encendida"]:
             self.apagar()
             return
+        # Un color en una luz solo blanca: toma el brillo y sigue con la temperatura que tenía
+        blanco = estado["modo"] == "blanco" or not self.tiene_color
+        temperatura = estado["temperatura"] if estado["modo"] == "blanco" else None
 
         def poner(dev):
             if not self._detectar(dev):
@@ -707,12 +760,13 @@ class LuzTuya:
             # Por debajo del mínimo de la luz, tinytuya la apaga: no bajamos de ahí
             minimo = math.ceil(dp["value_min"] * 100 / maximo)
             brillo = max(estado["brillo"], minimo)
-            if estado["modo"] == "blanco":
+            if blanco:
                 valores = {
                     dp["mode"]: "white",                                   # DPS 21
                     dp["brightness"]: int(maximo * brillo // 100),         # DPS 22
-                    dp["colourtemp"]: int(maximo * estado["temperatura"] // 100),  # DPS 23
                 }
+                if temperatura is not None:
+                    valores[dp["colourtemp"]] = int(maximo * temperatura // 100)  # DPS 23
             else:
                 # Tono y saturación exactos; la intensidad es el brillo (DPS 24)
                 h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
@@ -729,12 +783,12 @@ class LuzTuya:
             return resp
 
         def poner_nube():
-            if estado["modo"] == "blanco":
-                valores = {"22": estado["brillo"] * 10, "23": estado["temperatura"] * 10}
+            if blanco:
+                valores = {"22": estado["brillo"] * 10, **({} if temperatura is None else {"23": temperatura * 10})}
             else:
                 h, s, _ = colorsys.rgb_to_hsv(*(x / 255 for x in estado["color"]))
                 valores = {"24": self._hex_color(h, s, estado["brillo"])}
-            self._mandar_nube({"20": True, "21": "white" if estado["modo"] == "blanco" else "colour", **valores})
+            self._mandar_nube({"20": True, "21": "white" if blanco else "colour", **valores})
 
         self._hacer(poner, poner_nube)
 
@@ -790,7 +844,8 @@ def _armar(f):
             if f.get("propia"):
                 import luces_tuya
                 propia = luces_tuya.leer(ARCHIVO_TUYA)[f["id"]]
-            luz = LuzTuya(f["nombre"], f.get("en_devices"), f.get("version"), propia=propia, blanco=bool(f.get("blanco")), planes=bool(f.get("planes")))
+            luz = LuzTuya(f["nombre"], f.get("en_devices"), f.get("version"), propia=propia, blanco=bool(f.get("blanco")), planes=bool(f.get("planes")),
+                          solo_blanco=bool(f.get("solo_blanco")), sin_temperatura=bool(f.get("sin_temperatura")))
         except (OSError, StopIteration, KeyError, lista_luces.ListaIlegible):
             return None
     luz.ficha = f["id"]
