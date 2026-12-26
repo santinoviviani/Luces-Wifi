@@ -15,7 +15,7 @@ import zipfile
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 SALIDA = RAIZ / "instaladores"
 PRIVADOS = re.compile(r"(devices|snapshot|estado_luces|grupos|moods|orden|config_local|horarios_pausados|pausas_tuya|"
-                      r"tuya_nube|tuya-raw|tinytuya|programaciones)\.json|captura|\.env$", re.I)
+                      r"tuya_nube|vinculo|tuya-raw|tinytuya|programaciones)\.json|captura|\.env$", re.I)
 
 
 def revisar(nombres, donde):

@@ -183,6 +183,15 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - La Cama se maneja con flux_led desde adentro de la app, sin abrir otro programa (en Android no se puede). Manda los mismos bytes que antes; falta confirmarlo con la luz.
 - iOS: más adelante.
 
+### Vínculo entre la compu y el celular (0.27; probado con un GitHub simulado)
+- Quedan iguales los moods, los grupos, las programaciones y el orden. Van en una nota secreta de GitHub, cifrados con una clave que GitHub no tiene. No van claves de las luces, IDs ni IPs.
+- Se vincula en la compu con un código que se escribe en github.com/login/device; el permiso alcanza solo a las notas. El celular lo recibe con el QR de `pasar_al_celular.py`, que en ese caso no pisa los moods ni los grupos del celular: se juntan.
+- Con la app a la vista se sincroniza cada 3 segundos (15 si GitHub no contesta), al volver a abrirla y al hacer un cambio. Se junta de a una cosa (un mood, un grupo, una programación); si los dos cambiaron la misma, queda la del que sincroniza después, y un cambio le gana a un borrado.
+- En casa, las luces se releen solas cada 5 segundos por la wifi. Afuera no, para no gastar pedidos de Tuya.
+- En la misma wifi, además, se avisan en el momento (`avisos.py`): un paquete UDP al puerto 48771, firmado con una clave que sale de la del vínculo, que solo dice «cambió una luz» o «hay algo nuevo en GitHub». Solo se escucha estando vinculado. Si se pierde, queda lo de arriba.
+- El mood resaltado se deduce de las luces cuando cambian desde otro lado (o al abrir la app): el que coincide con cómo están, con un margen por el redondeo. Al tocar una luz en la misma pantalla se suelta, como siempre.
+- Lo apagado «solo esta vez» y los horarios pausados de la Magic Home siguen siendo de cada equipo.
+
 ### Orden, red e instaladores (0.26; probado con luces simuladas)
 - Mantener apretada una luz, el comedero o un mood lo levanta; arrastrando se acomoda. Si se suelta sin mover, abre lo de siempre (editar el mood, las comidas). El orden de las tarjetas va en orden.json; el de los moods, en su lista.
 - Lo que no contesta se prueba de nuevo solo: cada 5 segundos si dice «Solo en casa» (no gasta pedidos), y si no, a los 10, 20, 40… hasta 5 minutos. Al cambiar de red o volver a la app, enseguida.

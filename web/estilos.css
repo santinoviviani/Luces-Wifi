@@ -835,6 +835,9 @@ input[type="range"].tono:disabled, input[type="range"].saturacion:disabled { opa
   cursor: pointer;
   transition: background var(--rapido), transform var(--rapido), opacity var(--medio), color var(--medio);
 }
+.boton-barra.con-error { color: var(--rojo, #ff6961); }
+.vinculo-codigo { display: block; margin: 6px 0 14px; text-align: center; font-size: 34px; font-weight: 700;
+  letter-spacing: 4px; font-variant-numeric: tabular-nums; user-select: all; -webkit-user-select: all; }
 .boton-barra svg { width: 18px; height: 18px; stroke-width: 2.4; }
 .boton-barra:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
 .boton-barra:active:not(:disabled) { transform: scale(0.92); }

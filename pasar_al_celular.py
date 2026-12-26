@@ -5,7 +5,7 @@ Uso:  C:\\Users\\<usuario>\\herramientas-android\\venv312\\Scripts\\python.exe p
 Abre en el navegador de esta compu un QR. Al escanearlo, el celular abre una página con un botón
 que abre Hi-lights, y la app baja los datos y los guarda en su carpeta privada.
 - Qué pasa: de devices.json solo las luces que usa la app (nombre, ID, IP y clave), la IP de la
-  Magic Home, las claves de la nube de Tuya (si están), los moods y los grupos.
+  Magic Home, las claves de la nube de Tuya (si están), los moods, los grupos y el vínculo (si está).
 - Va cifrado (AES-GCM) con una clave nueva cada vez. Esa clave está solo en el QR: ni la página
   ni el pedido de los datos la mandan por la red.
 - Sirve una sola vez y se cierra solo a los 10 minutos.
@@ -64,6 +64,7 @@ def juntar():
     import grupos
     import moods
     import nube_tuya
+    import vinculo
     usados = {luz.datos[0] for luz in luces_lib.LUCES if hasattr(luz, "datos")}
     datos = {"devices.json": [{k: d[k] for k in ("name", "id", "ip", "key", "version") if k in d or k != "version"}
                               for d in leer_json(luces_lib.ARCHIVO_DEVICES) if d.get("id") in usados]}
@@ -71,8 +72,10 @@ def juntar():
     if ip:
         datos["config_local.json"] = {"magic_ip": ip}
     for nombre, ruta in (("moods.json", moods.ARCHIVO_MOODS), ("grupos.json", grupos.ARCHIVO_GRUPOS),
-                         ("tuya_nube.json", nube_tuya.ruta_claves())):
+                         ("tuya_nube.json", nube_tuya.ruta_claves()), ("vinculo.json", vinculo.ruta_por_defecto())):
         contenido = leer_json(ruta)
+        if nombre == "vinculo.json" and contenido is not None:
+            contenido = {k: contenido.get(k) for k in ("token", "clave", "gist")}  # el celular hace su propia primera vuelta
         if contenido is not None:
             datos[nombre] = contenido
     return datos
@@ -152,7 +155,7 @@ def main():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("Para pasar: " + ", ".join({"devices.json": f"{len(datos['devices.json'])} luces Tuya", "config_local.json": "la Magic Home",
                                       "moods.json": "los moods", "grupos.json": "los grupos",
-                                      "tuya_nube.json": "las claves de la nube"}[k] for k in datos) + ".")
+                                      "tuya_nube.json": "las claves de la nube", "vinculo.json": "el vínculo"}[k] for k in datos) + ".")
     print("Se abrió un QR en el navegador. Escanealo con el celular, en la misma wifi.")
     print(f"Espero {MINUTOS} minutos (Ctrl+C para cancelar)…")
     webbrowser.open(qr)

@@ -193,6 +193,17 @@ def guardar(ruta, entrada):
         _escribir(ruta, lista)
 
 
+def reemplazar(ruta, lista, esperada):
+    """Pone la lista que llegó del otro equipo, si acá sigue estando la esperada. Devuelve si la puso."""
+    if not all(_valida(e) for e in lista):
+        raise ValueError("Programaciones inválidas")
+    with _CANDADO:
+        if leer(ruta) != esperada:
+            return False
+        _escribir(ruta, lista)
+        return True
+
+
 def buscar(lista, id_):
     return next((e for e in lista if e["id"] == id_), None)
 

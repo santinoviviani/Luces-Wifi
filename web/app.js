@@ -54,7 +54,7 @@ const elegidoGrupo = {}; // nombre del grupo -> último {tono, sat, color} elegi
 const abiertas = new Set(); // tarjetas con la sección de más controles abierta ("luz:Techo", "grupo:Pieza")
 let moods = [];
 let moodAplicando = null; // nombre del mood que se está aplicando
-let moodActivo = null; // último mood aplicado sin fallas (se resalta hasta que toques otra cosa)
+let moodActivo = null; // el mood que se resalta: el último aplicado sin fallas, o el que se deduce de las luces
 let leyendoParaMood = false;
 let arrastrando = null; // deslizante que se está moviendo: no redibujamos su tarjeta
 const pendientes = new Set();
@@ -433,6 +433,7 @@ async function leerLuz(luz) {
   try {
     const r = await api(`/api/luces/${luz.id}`);
     if (luz.version !== version) return; // tocaste algo mientras leíamos: gana lo tuyo
+    if (!luz.controles) deducirMood(); // recién se abre la app
     luz.controles = r.controles;
     luz.pedido = {};
     luz.estado = "ok";
@@ -775,6 +776,40 @@ function soltarMoodActivo() {
   if (moodActivo === null) return;
   moodActivo = null;
   dibujarMoods();
+}
+
+// ¿La luz está como dice el mood? Con margen: lo que devuelve la luz viene redondeado, y con poco
+// brillo el color pierde precisión.
+function comoEnMood(c, e) {
+  if (c.encendida !== e.encendida) return false;
+  if (!e.encendida) return true;
+  const cerca = (a, b, margen) => typeof a === "number" && Math.abs(a - b) <= margen;
+  if (!cerca(c.brillo, e.brillo, 5)) return false;
+  if (e.modo === "blanco") return c.modo === "white" && cerca(c.temperatura, e.temperatura, 5);
+  if (c.modo !== "colour" || !c.color) return false;
+  const a = aIntensidadMaxima(c.color), b = aIntensidadMaxima(e.color), margen = Math.max(20, 300 / e.brillo);
+  return a.every((x, i) => cerca(x, b[i], margen));
+}
+
+// Las luces cambiaron sin tocar esta pantalla (el otro equipo, el widget, un horario): se resalta el
+// mood que coincide con cómo quedaron. Si coinciden varios, el que ya estaba o el que abarca más luces.
+let esperaMood = null;
+function deducirMood() {
+  clearTimeout(esperaMood);
+  esperaMood = setTimeout(() => {
+    if (moodAplicando) return;
+    if (luces.some((l) => l.estado === "consultando" || Object.keys(l.pedido).length)) return deducirMood();
+    const coincide = (m) => {
+      const suyas = luces.filter((l) => m.luces[l.nombre]);
+      return suyas.length > 0 && suyas.every((l) => l.estado === "ok" && l.controles && comoEnMood(l.controles, m.luces[l.nombre]));
+    };
+    const posibles = moods.filter(coincide), cuantas = (m) => Object.keys(m.luces).length;
+    const elegido = posibles.find((m) => m.nombre === moodActivo)
+      || posibles.reduce((a, b) => (a && cuantas(a) >= cuantas(b) ? a : b), null);
+    if ((elegido?.nombre ?? null) === moodActivo) return;
+    moodActivo = elegido?.nombre ?? null;
+    dibujarMoods();
+  }, 400);
 }
 
 async function cargarMoods() {
@@ -4674,15 +4709,16 @@ function seguirProgramaciones() {
 
 // Relee sin mostrar «Consultando…». Si hay una orden en camino gana la orden, y si la luz no
 // contesta queda como estaba.
-async function releerCallada(luz) {
+async function releerCallada(luz, como = "") {
   if (luz.releyendo || luz.estado === "consultando" || Object.keys(luz.pedido).length) return;
   const version = luz.version;
   luz.releyendo = true;
   try {
-    const r = await api(`/api/luces/${luz.id}`);
+    const r = await api(`/api/luces/${luz.id}${typeof como === "string" ? como : ""}`);
     if (luz.version !== version || !r.controles) return;
-    if (!luz.controles || luz.controles.encendida !== r.controles.encendida) soltarMoodActivo();
+    if (luz.estado === "ok" && JSON.stringify(luz.controles) === JSON.stringify(r.controles)) return; // todo igual
     luz.controles = r.controles;
+    deducirMood();
     luz.estado = "ok";
     luz.aviso = "";
     actualizar(luz);
@@ -4729,6 +4765,126 @@ addEventListener("online", cambioDeRed);
 if (navigator.connection) navigator.connection.addEventListener("change", cambioDeRed);
 document.addEventListener("visibilitychange", () => reintentar(true));
 
+// ---------- vínculo con el otro equipo ----------
+// El servidor sincroniza y recibe los avisos del otro equipo. Acá queda siempre un pedido abierto, que
+// se contesta cuando hay algo nuevo (con la marca de lo último que se vio).
+
+const vinculo = { datos: null, cambios: 0, luces: 0, preguntando: false, desvincular: false };
+const dialogoVinculo = document.getElementById("dialogo-vinculo");
+const elVin = (id) => document.getElementById("vinculo-" + id);
+
+async function mirarVinculo() {
+  if (document.hidden || vinculo.preguntando) return;
+  vinculo.preguntando = true;
+  try {
+    const v = await api("/api/vinculo" + (vinculo.datos?.marca ? "?marca=" + encodeURIComponent(vinculo.datos.marca) : "?ya=1"));
+    vinculo.datos = v;
+    dibujarVinculo();
+    if (v.disponible && v.luces !== vinculo.luces) {
+      vinculo.luces = v.luces;
+      mirarLuces();
+      setTimeout(mirarLuces, 1200); // por si alguna todavía estaba cambiando
+    }
+    await traerCambios();
+    if (v.disponible) setTimeout(mirarVinculo, 100);
+  } catch {
+    // se vuelve a preguntar enseguida
+  } finally {
+    vinculo.preguntando = false;
+  }
+}
+
+async function traerCambios() {
+  if (!vinculo.datos || vinculo.trayendo) return;
+  vinculo.trayendo = true;
+  try {
+    // Nada se recarga con algo en la mano o una ventana de edición abierta: queda para la próxima
+    const ocupada = orden || [...document.querySelectorAll("dialog[open]")].some((d) => d !== dialogoVinculo);
+    if (vinculo.datos.disponible && vinculo.datos.cambios !== vinculo.cambios && !ocupada) {
+      const cuantos = vinculo.datos.cambios;
+      ordenLuces = (await api("/api/orden")).luces;
+      ordenarLuces();
+      await Promise.all([cargarMoods(), cargarGrupos(), cargarProgramaciones()]);
+      vinculo.cambios = cuantos;
+    }
+  } catch {
+    // queda para la próxima
+  } finally {
+    vinculo.trayendo = false;
+  }
+}
+
+function dibujarVinculo() {
+  const v = vinculo.datos, boton = document.getElementById("boton-vinculo");
+  boton.hidden = !v.disponible;
+  boton.classList.toggle("con-error", Boolean(v.vinculado && v.error));
+  if (!v.disponible) return;
+  const [titulo, texto, si] = v.pedido
+    ? ["Poné este código en GitHub", "Se abre la página, entrás a tu cuenta y lo escribís. Después volvé acá.", "Abrir GitHub"]
+    : v.vinculado
+    ? vinculo.desvincular ? ["¿Desvincular este equipo?", "Lo que tenés queda. Deja de recibir los cambios del otro.", "Desvincular"]
+      : ["Vinculado", (v.error ? "" : v.hace === null ? "Sincronizando…" : v.hace < 60 ? "Todo al día." : `Al día hace ${Math.round(v.hace / 60)} min.`)
+          + (v.celular || v.error ? "" : " Para sumar el celular, pasale las luces con el QR."), "Desvincular…"]
+    : v.celular ? ["Vincular", "Se empieza en la compu: vinculala y después pasá las luces al celular con el QR.", ""]
+    : ["Vincular la compu y el celular", "Los moods, grupos, horarios de varias luces y el orden quedan iguales en los dos. Se guardan cifrados en tu cuenta de GitHub.", "Vincular"];
+  elVin("titulo").textContent = titulo;
+  elVin("texto").textContent = texto;
+  elVin("codigo").hidden = !v.pedido;
+  elVin("codigo").textContent = v.pedido ? v.pedido.codigo : "";
+  elVin("error").textContent = v.error || "";
+  elVin("si").hidden = !si;
+  elVin("si").textContent = si;
+  elVin("si").classList.toggle("principal", !v.vinculado || vinculo.desvincular);
+  elVin("cerrar").textContent = v.pedido || vinculo.desvincular ? "Cancelar" : "Cerrar";
+}
+
+document.getElementById("boton-vinculo").addEventListener("click", () => {
+  vinculo.desvincular = false;
+  dibujarVinculo();
+  dialogoVinculo.showModal();
+});
+elVin("cerrar").addEventListener("click", () => dialogoVinculo.close());
+dialogoVinculo.addEventListener("close", async () => {
+  vinculo.desvincular = false;
+  if (vinculo.datos.pedido) await mandarVinculo("cancelar");
+});
+elVin("si").addEventListener("click", async () => {
+  const v = vinculo.datos;
+  if (v.pedido) await mandarVinculo("abrir");
+  else if (!v.vinculado) await mandarVinculo("empezar");
+  else if (vinculo.desvincular) {
+    vinculo.desvincular = false;
+    await mandarVinculo("desvincular");
+  } else {
+    vinculo.desvincular = true;
+    dibujarVinculo();
+  }
+});
+
+async function mandarVinculo(que) {
+  elVin("si").disabled = true;
+  try {
+    vinculo.datos = await api("/api/vinculo/" + que, {});
+  } catch (e) {
+    vinculo.datos = { ...vinculo.datos, error: e.message };
+  }
+  elVin("si").disabled = false;
+  dibujarVinculo();
+}
+
+// En casa, los cambios hechos desde el otro equipo (o la app de la luz) se ven solos
+function mirarLuces() {
+  if (document.hidden || orden || arrastrando) return;
+  luces.filter((l) => l.estado === "ok").forEach((l) => releerCallada(l, "?cerca=1"));
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (vinculo.datos?.disponible) api("/api/vinculo?ya=1").catch(() => {});
+  mirarVinculo();
+  mirarLuces();
+});
+
 async function avisarPausadosVencidos() {
   try {
     const r = await api("/api/horarios/pausados-vencidos");
@@ -4774,6 +4930,9 @@ async function iniciar() {
     ordenarLuces();
   } catch { /* quedan en el orden de siempre */ }
   setInterval(() => reintentar(), 5000);
+  setInterval(mirarLuces, 5000);
+  setInterval(() => { mirarVinculo(); traerCambios(); }, 2000);
+  mirarVinculo();
   // Horarios: cada luz se lee recién al desplegar su bloque. Si ninguna los maneja, no se muestra
   const hayHorarios = luces.some((l) => l.tieneHorarios);
   document.getElementById("seccion-horarios").hidden = !hayHorarios;

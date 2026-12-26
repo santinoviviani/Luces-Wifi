@@ -64,6 +64,8 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 - **Comedero** de Tuya: una tarjeta al lado de las luces. Un toque pregunta cuántas porciones
   servir, la flechita muestra la última comida y la batería, y manteniéndola apretada
   aparecen las comidas programadas: crear, cambiar, borrar y apagar, también solo esta vez.
+- **Vinculadas**: los moods, los grupos, los horarios de varias luces y el orden quedan iguales en la
+  compu y el celular.
 - **A tu orden**: las luces y los moods se acomodan manteniéndolos apretados y arrastrando.
 - **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
   color, moods y grupos.
@@ -252,7 +254,18 @@ python pasar_al_celular.py
 
 Se abre un QR en la compu. Al escanearlo, el celular ofrece «Traer mis luces» y la app
 pregunta antes de guardar nada. Es una copia: si después cambia una clave o una IP, hay
-que repetirlo, y eso reemplaza los moods y grupos del celular.
+que repetirlo, y eso reemplaza los moods y grupos del celular (si está vinculado, se juntan).
+
+### Vincular la compu y el celular
+
+1. En la compu, tocá el botón «Vincular» de arriba y escribí en GitHub el código que aparece.
+2. Pasá las luces al celular como arriba: el QR lleva también el vínculo.
+
+Los datos van a una nota secreta de tu cuenta de GitHub, cifrados con una clave que GitHub no tiene.
+El permiso alcanza a tus notas («gists»), no a tus repositorios.
+
+En la misma WiFi los dos se avisan los cambios en el momento. La primera vez, Windows puede preguntar
+si deja que Python (o Hi-lights) reciba conexiones: alcanza con permitir las redes privadas.
 
 Para actualizar la app hay que instalar la nueva encima. Desinstalarla borra las luces,
 los moods y las programaciones del celular.
@@ -264,6 +277,8 @@ los moods y las programaciones del celular.
 - `web/`: la interfaz (`index.html`, `app.js`, `estilos.css`), la misma en los dos equipos.
 - `luces_lib.py`: control de las luces reales. `luces_demo.py`: luces simuladas.
 - `grupos.py`, `moods.py`, `orden.py`: grupos, moods y en qué orden se ven.
+- `vinculo.py`: mantiene todo eso igual en la compu y el celular, cifrado en una nota de GitHub.
+- `avisos.py`: en la misma WiFi, le avisa al otro equipo en el momento que algo cambió.
 - `horarios.py`, `pausados.py`: horarios de la Magic Home y los que están pausados.
 - `horarios_tuya.py`, `planes_tuya.py`, `pausas_tuya.py`, `nube_tuya.py`: horarios y
   planes de las Tuya, y la conexión con su nube.

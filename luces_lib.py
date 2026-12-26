@@ -204,6 +204,10 @@ class LuzMagic:
         r, g, b = escalar_color(self.leer_estado()["color"], porcentaje)
         self.color(r, g, b)
 
+    def leer_cerca(self):
+        """Los controles, solo si estamos en la red de casa (si no, None)."""
+        return self.leer_controles() if self.ip and misma_red(self.ip) else None
+
     def leer_controles(self):
         # Solo lee. Si la luz contesta pero no informa color (efecto o blanco),
         # igual decimos si está prendida y dejamos el brillo sin dato.
@@ -604,7 +608,17 @@ class LuzTuya:
         # Solo lee. DPS 20 prendida, 21 modo, 22 brillo del blanco (10-1000),
         # 23 temperatura (0 cálida - 1000 fría), 24 color "hhhhssssvvvv" en hex
         # donde vvvv es la intensidad del color (0-1000).
-        dps = self._hacer(lambda dev: dev.status(), lambda: {"dps": self._leer_nube()}).get("dps", {})
+        return self._controles(self._hacer(lambda dev: dev.status(), lambda: {"dps": self._leer_nube()}).get("dps", {}))
+
+    def leer_cerca(self):
+        """Los controles con un solo intento por la wifi de casa; si no se llega, None. Nunca usa la nube."""
+        if not misma_red(self.datos[1]) or time.monotonic() < self._por_nube_hasta:
+            return None
+        resp = self._nuevo(connection_timeout=3, connection_retry_limit=1).status()
+        return self._controles(resp["dps"]) if isinstance(resp, dict) and "dps" in resp else None
+
+    @staticmethod
+    def _controles(dps):
         if "20" not in dps:
             raise NoResponde()
         modo = dps.get("21")

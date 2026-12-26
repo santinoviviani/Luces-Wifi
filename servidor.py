@@ -6,7 +6,7 @@ Para ver el diseño con luces simuladas: python servidor.py --demo
 En Android corre este mismo servidor adentro del celular, también en 127.0.0.1: lo arranca
 android/app/src/main/python/arranque.py.
 """
-import argparse, copy, datetime, os, secrets, sys, tempfile, threading, time
+import argparse, copy, datetime, os, re, secrets, sys, tempfile, threading, time, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 
 from flask import Flask, jsonify, request
@@ -16,7 +16,8 @@ WEB = os.path.join(CARPETA, "web")
 HOSTS_PERMITIDOS = ("127.0.0.1", "localhost")
 
 
-def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None, volver_tarde=False):
+def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5, espera_nube=None, volver_tarde=False,
+              vinculo=None, avisos=None):
     if demo:
         # grupos.py importa de luces_lib: en demo, que use las luces simuladas
         # (no se lee devices.json ni se manda nada a la red)
@@ -234,6 +235,18 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         luz = buscar_luz(i)
         if luz is None:
             return error("Luz desconocida", 404)
+        if request.args.get("cerca"):
+            # Para ver solos los cambios hechos en otro lado: nunca gasta pedidos de la nube ni hace
+            # esperar a una orden. Sin controles: no se leyó
+            if not CANDADOS[luz.nombre].acquire(blocking=False):
+                return jsonify(controles=None)
+            try:
+                c = getattr(luz, "leer_cerca", luz.leer_controles)()
+                return jsonify(controles=c and publico(c))
+            except Exception:
+                return jsonify(controles=None)
+            finally:
+                CANDADOS[luz.nombre].release()
         try:
             with CANDADOS[luz.nombre]:
                 return jsonify(controles=publico(luz.leer_controles()))
@@ -2648,6 +2661,143 @@ def crear_app(demo=False, token=None, auto_reactivar=True, espera_verificar=1.5,
         # Las luces que faltan se saltean: el mood se aplica igual con las demás
         fallas, desconocidas = aplicar_mood(mood, ENVUELTAS_POR_NOMBRE)
         return jsonify(fallas=fallas, faltan=desconocidas)
+
+    # ---------- vínculo con el otro equipo (vinculo.py) ----------
+
+    def leer_compartido():
+        # None: no se pudo leer, o se está escribiendo. Esa parte queda para la próxima vuelta
+        with CANDADO_MOODS:
+            los_moods = None if moods._roto else copy.deepcopy(moods.lista)
+        with CANDADO_GRUPOS:
+            los_grupos = None if grupos._roto else copy.deepcopy(grupos.lista)
+        las_prog = None
+        if CANDADO_PROG.acquire(blocking=False):
+            try:
+                las_prog = programaciones.leer(ruta_programaciones)
+            except (OSError, programaciones.ProgramacionesIlegibles):
+                pass
+            finally:
+                CANDADO_PROG.release()
+        return {"moods": los_moods, "grupos": los_grupos, "programaciones": las_prog, "orden": list(orden.lista)}
+
+    def escribir_compartido(seccion, valor, esperado):
+        valor = copy.deepcopy(valor)
+        if seccion == "programaciones":
+            if not CANDADO_PROG.acquire(blocking=False):
+                return False
+            try:
+                return programaciones.reemplazar(ruta_programaciones, valor, esperado)
+            finally:
+                CANDADO_PROG.release()
+        if seccion == "orden":
+            if orden.lista != esperado:
+                return False
+            orden.guardar(valor)
+            return True
+        candado, cosa = (CANDADO_MOODS, moods) if seccion == "moods" else (CANDADO_GRUPOS, grupos)
+        with candado:
+            if cosa.lista != esperado:
+                return False
+            cosa.lista = valor
+            cosa.guardar()
+            return True
+
+    import vinculo as modulo_vinculo
+    # La demo no se vincula (las pruebas pasan un GitHub simulado en `vinculo`)
+    el_vinculo = None if demo and vinculo is None else modulo_vinculo.Vinculo(
+        **{"ruta": modulo_vinculo.ruta_por_defecto(), **(vinculo or {})}, leer=leer_compartido, escribir=escribir_compartido)
+    app.vinculo = el_vinculo
+    HAY_QUE_SINCRONIZAR = threading.Event()
+    EN_CELULAR = hasattr(sys, "getandroidapilevel")
+
+    # Los avisos directos del otro equipo por la wifi (avisos.py)
+    import avisos as modulo_avisos
+    NOVEDAD = threading.Condition()
+    LUCES_AFUERA = {"cambios": 0}  # cuántas veces avisó que cambió una luz
+
+    def a_la_vista():
+        visto = app.config["VINCULO_VISTO"]
+        return visto is not None and time.monotonic() - visto < 20
+
+    def llego_aviso(que):
+        if que == modulo_avisos.LUCES:
+            with NOVEDAD:
+                LUCES_AFUERA["cambios"] += 1
+                NOVEDAD.notify_all()
+        else:
+            HAY_QUE_SINCRONIZAR.set()
+
+    app.avisos = los_avisos = None if el_vinculo is None else modulo_avisos.Avisos(
+        lambda: (el_vinculo.datos or {}).get("clave"), llego_aviso, a_la_vista, **(avisos or {}))
+
+    def seguir_vinculo():
+        while True:
+            # Preguntar seguido no gasta cupo: si no cambió nada, GitHub no lo cuenta
+            HAY_QUE_SINCRONIZAR.wait(15 if el_vinculo.error else 3)
+            HAY_QUE_SINCRONIZAR.clear()
+            if a_la_vista():
+                antes, subidas = el_vinculo.cambios, el_vinculo.subidas
+                el_vinculo.sincronizar()
+                if el_vinculo.subidas != subidas:
+                    los_avisos.mandar(modulo_avisos.DATOS)
+                if el_vinculo.cambios != antes:
+                    with NOVEDAD:
+                        NOVEDAD.notify_all()
+
+    app.config["VINCULO_VISTO"] = None
+    if el_vinculo is not None and auto_reactivar:
+        threading.Thread(target=seguir_vinculo, daemon=True, name="vinculo").start()
+        if vinculo is None or avisos is not None:
+            los_avisos.empezar()  # las pruebas con un GitHub simulado no salen a la red
+
+    @app.after_request
+    def avisar_cambio(resp):
+        if (request.method == "POST" and resp.status_code == 200 and request.path.startswith("/api/")
+                and (request.path == "/api/orden" or re.match(r"/api/(moods|grupos|programaciones)/(?!aplicar|accion)", request.path))):
+            HAY_QUE_SINCRONIZAR.set()
+        if (los_avisos is not None and request.method == "POST" and resp.status_code == 200
+                and re.fullmatch(r"/api/(luces/\d+/[a-z]+|grupos/accion|moods/aplicar|deshacer)", request.path)):
+            los_avisos.mandar(modulo_avisos.LUCES)
+        return resp
+
+    def vista_vinculo():
+        if el_vinculo is None:
+            return jsonify(disponible=False)
+        return jsonify(**el_vinculo.vista(), celular=EN_CELULAR, luces=LUCES_AFUERA["cambios"], marca=marca_vinculo())
+
+    def marca_vinculo():
+        """Cambia cuando la pantalla tiene algo nuevo para mostrar."""
+        v = el_vinculo.vista()
+        return "|".join(map(str, (v["cambios"], LUCES_AFUERA["cambios"], v["vinculado"], bool(v["pedido"]), v["error"])))
+
+    @app.get("/api/vinculo")
+    def ver_vinculo():
+        app.config["VINCULO_VISTO"] = time.monotonic()
+        if request.args.get("ya"):
+            HAY_QUE_SINCRONIZAR.set()
+        if el_vinculo is not None and "marca" in request.args:
+            # Se contesta recién cuando hay algo nuevo (o a los 15 segundos): la pantalla se entera en el momento
+            hasta = time.monotonic() + 15
+            with NOVEDAD:
+                while marca_vinculo() == request.args["marca"] and time.monotonic() < hasta:
+                    NOVEDAD.wait(0.5)
+        return vista_vinculo()
+
+    @app.post("/api/vinculo/<que>")
+    def cambiar_vinculo(que):
+        if el_vinculo is None or que not in ("empezar", "abrir", "cancelar", "desvincular") or (EN_CELULAR and que in ("empezar", "abrir")):
+            return error("No se puede vincular desde acá", 400)
+        try:
+            if que == "abrir":
+                if el_vinculo.pedido:
+                    webbrowser.open(el_vinculo.pedido["url"])  # en el navegador de siempre: ahí ya se entró a GitHub
+            else:
+                getattr(el_vinculo, que)()
+        except modulo_vinculo.ErrorVinculo as e:
+            return error(str(e), 502)
+        except OSError:
+            return error("No se pudo cambiar el vínculo", 500)
+        return vista_vinculo()
 
     # ---------- deshacer ----------
 

@@ -1,6 +1,7 @@
 package app.hilights;
 
 import android.app.Activity;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -19,6 +20,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextView aviso;  // solo si no se pudo abrir
     private Carita carita;
+    private WifiManager.MulticastLock avisosWifi;  // con la app a la vista, Android deja pasar los avisos de la compu
 
     @Override
     protected void onCreate(Bundle estado) {
@@ -42,6 +44,11 @@ public class MainActivity extends Activity {
         todo.addView(marco);
         todo.addView(carita);  // encima de todo, hasta que la pantalla esté lista
         setContentView(todo);
+        WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+        if (wifi != null) {
+            avisosWifi = wifi.createMulticastLock("hilights:avisos");
+            avisosWifi.setReferenceCounted(false);
+        }
 
         new Thread(() -> {
             try {
@@ -105,6 +112,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (avisosWifi != null) avisosWifi.acquire();
         if (web != null) web.evaluateJavascript("typeof releerCallada === 'function' && luces.forEach(releerCallada)", null);
     }
 
@@ -112,6 +120,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (avisosWifi != null && avisosWifi.isHeld()) avisosWifi.release();
         if (web == null) return;
         android.content.Context c = getApplicationContext();
         // El humo del widget queda con los colores que tienen las luces ahora
