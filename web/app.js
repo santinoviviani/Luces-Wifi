@@ -2441,11 +2441,16 @@ const MINUTOS_FADE = Array.from({ length: 24 }, (_, k) => (k + 1) * 5);
 const opcionesFade = (sin = "De golpe") => `<option value="0">${sin}</option>` +
   MINUTOS_FADE.map((m) => `<option value="${m}">${textoMinutos(m)}</option>`).join("");
 
+// En las Tuya un horario simple no respeta el color, pero un despertar sí: al elegir un color
+// sin fade se usa el más corto
+const FADE_POR_COLOR = MINUTOS_FADE[0];
+const POR_COLOR = `Con color, esta luz prende de a poco, en ${FADE_POR_COLOR} minutos.`;
+
 // Deja la ventana lista para un tipo: sus acciones y nada de lo propio del otro
 function modoHn(tipo) {
   editorHn.tipo = tipo;
   editorHn.pendiente = null;
-  Object.assign(editorHn, { fade: false, dPlanes: null, conColor: false, colorEditable: false });
+  Object.assign(editorHn, { fade: false, dPlanes: null, conColor: false, colorEditable: false, porColor: false });
   document.getElementById("hn-fade").innerHTML = document.getElementById("hn-salida").innerHTML = opcionesFade();
   document.getElementById("hn-queda").innerHTML = opcionesFade("Siempre");
   document.getElementById("hn-mas").open = false;
@@ -2471,29 +2476,27 @@ function dibujarAccionHn() {
     b.setAttribute("aria-pressed", String((b.dataset.valor === "prender") === prender));
     b.disabled = !editorHn.editable;
   }
-  // «Más opciones»: solo lo que esta luz acepta con esta acción
+  // Solo lo que esta luz acepta con esta acción
   const fade = fadeHn(), puede = puedeColorHn(), conColor = conColorHn(), apagado = apagadoHn();
-  const conComo = prender && !fade && puede;
-  el("mas").hidden = !editorHn.editable || !(conComo || editorHn.fade);
+  el("mas").hidden = !editorHn.editable || !editorHn.fade;
   el("fila-fade").hidden = !editorHn.fade;
   el("fade-nombre").textContent = prender ? "Prende" : "Se apaga";
   el("fila-queda").hidden = !(fade && prender);
   el("fila-salida").hidden = !apagado;
-  el("fila-como").hidden = !conComo;
+  el("fila-como").hidden = !(editorHn.editable && prender && (puede || colorPorPlanHn()));
   for (const b of document.querySelectorAll("#hn-como [data-como]")) {
     b.setAttribute("aria-pressed", String((b.dataset.como === "color") === conColor));
   }
-  el("campos-color").hidden = !(conColor || (fade && prender));
+  el("campos-color").hidden = !(editorHn.editable && (conColor || (fade && prender)));
   el("fila-color").hidden = !conColor;
   el("brillo-valor").textContent = el("brillo").value + " %";
   const t = horaHn() ? minutosDe(horaHn()) : null;
-  el("fade-texto").textContent = !fade || t === null ? "" : prender
+  el("fade-texto").textContent = !fade || t === null ? "" : (editorHn.porColor ? POR_COLOR + "\n" : "") + (prender
     ? `Prende ${aHoraMin(t - fade)} → ${aHoraMin(t)}` + (!apagado ? "" : apagado.fade
       ? ` · se apaga ${aHoraMin(t + apagado.queda)} → ${aHoraMin(t + apagado.queda + apagado.fade)}`
       : ` · se apaga ${aHoraMin(t + apagado.queda)}`)
-    : `Se apaga ${aHoraMin(t)} → ${aHoraMin(t + fade)}`;
-  el("mas-resumen").innerHTML = (fade ? `Fade ${textoMinutos(fade)} ` : "") +
-    (conColor ? htmlResumenColor(deHex(el("color").value), el("brillo").value) : "");
+    : `Se apaga ${aHoraMin(t)} → ${aHoraMin(t + fade)}`);
+  el("mas-resumen").textContent = fade ? `Fade ${textoMinutos(fade)}` : "";
 }
 // {queda, fade} si prende con fade y después se apaga sola, o null
 function apagadoHn() {
@@ -2515,6 +2518,14 @@ function colorDelPlanHn() {
 function puedeColorHn() {
   if (editorHn.tipo === "magic") return true;
   return fadeHn() ? editorHn.dPlanes.tonoEditable : editorHn.colorEditable;
+}
+// ¿Puede llevar color usando un plan de despertar?
+const colorPorPlanHn = () => Boolean(editorHn.fade && editorHn.dPlanes.tonoEditable);
+// El fade que se puso solo por elegir un color se va con el color
+function sacarFadePorColorHn() {
+  if (!editorHn.porColor) return;
+  Object.assign(editorHn, { porColor: false, conColor: false });
+  document.getElementById("hn-fade").value = "0";
 }
 function conColorHn() {
   const prender = editorHn.tipo === "magic" ? editorHn.accion !== "apagar" : editorHn.prender;
@@ -2589,8 +2600,10 @@ function problemaHn() {
   if (!horaHn()) return "La hora no es válida (de 00:00 a 23:59).";
   const fade = fadeHn(), minutos = minutosDe(horaHn());
   if (!fade) return "";
-  if (!editorHn.dias.some(Boolean)) return "Con fade, elegí al menos un día.";
-  if (editorHn.horario && editorHn.horario.activo === false) return "Este horario está apagado: prendelo antes de ponerle fade.";
+  const con = editorHn.porColor ? "color" : "fade";
+  if (!editorHn.dias.some(Boolean)) return `Con ${con}, elegí al menos un día.`;
+  if (editorHn.horario && editorHn.horario.activo === false) return `Este horario está apagado: prendelo antes de ponerle ${con}.`;
+  if (editorHn.porColor && minutos < fade) return `Con color empieza a prender ${fade} minutos antes, el día anterior: elegí una hora desde las ${aHoraMin(fade)}.`;
   if (editorHn.prender && minutos < fade) return "Con ese fade empezaría el día anterior: elegí menos minutos u otra hora.";
   const apagado = apagadoHn();
   if (apagado && minutos + apagado.queda + apagado.fade >= 1440) return "Se apagaría al día siguiente: elegí menos minutos u otra hora.";
@@ -2621,6 +2634,7 @@ document.getElementById("hn-accion").addEventListener("click", (e) => {
   if (editorHn.tipo === "magic") {
     editorHn.accion = b.dataset.valor === "apagar" ? "apagar" : editorHn.conColor ? "color" : "como_estaba";
   } else editorHn.prender = b.dataset.valor === "prender";
+  if (!editorHn.prender) sacarFadePorColorHn();
   colorDelPlanHn();
   dibujarAccionHn();
 });
@@ -2629,11 +2643,24 @@ document.getElementById("hn-como").addEventListener("click", (e) => {
   if (!b || b.disabled) return;
   editorHn.conColor = b.dataset.como === "color";
   if (editorHn.tipo === "magic") editorHn.accion = b.dataset.como;
+  else if (!editorHn.colorEditable) {
+    const fade = document.getElementById("hn-fade");
+    if (!editorHn.conColor) {
+      fade.value = "0"; // «Como estaba» es sin plan
+      editorHn.porColor = false;
+    } else if (!fadeHn()) {
+      fade.value = String(FADE_POR_COLOR);
+      editorHn.porColor = true;
+    }
+  }
   dibujarAccionHn();
 });
 document.getElementById("form-hn").addEventListener("input", (e) => {
   if (e.target.name === "hn-reemplazo") editorHn.lugar = Number(e.target.value);
-  if (e.target.id === "hn-fade") colorDelPlanHn();
+  if (e.target.id === "hn-fade") {
+    editorHn.porColor = false; // lo eligió la persona
+    colorDelPlanHn();
+  }
   if (e.target.id === "hn-brillo" || e.target.dataset.parte) editorHn.conColor = true; // ya es el elegido
   dibujarDiasHn();
   dibujarAccionHn();
@@ -3570,7 +3597,7 @@ function conectarRestaurar() {
 
 const dialogoProg = document.getElementById("dialogo-prog");
 let programaciones = { habilitada: false, luces: [], programaciones: [], aviso: null };
-const editorProg = { id: null, dias: [], prender: true, luces: new Set(), fades: {}, colores: {}, apagados: {} };
+const editorProg = { id: null, dias: [], prender: true, luces: new Set(), fades: {}, colores: {}, apagados: {}, porColor: new Set() };
 // Lo que está en camino: {pedido, texto} mientras corre, y {pedido, abrir, aviso} si hay que decidir
 let trabajosProg = [];
 let colaProg = Promise.resolve(); // de a una: cada revisión ve lo que escribió la anterior
@@ -3653,9 +3680,9 @@ function dibujarEditorProg() {
   dibujarCuandoProg();
 }
 
-// «Más opciones»: de cada luz marcada, solo lo que acepta con esta acción
+// El color y «Más opciones» (el fade): de cada luz marcada, solo lo que acepta con esta acción
 function dibujarOpcionesProg() {
-  const filas = [];
+  const filas = [], colores = [];
   const fila = (n, texto, que, opciones) => `<label class="fila-fade"><span>${texto}</span>
     <select data-luz="${esc(n)}" data-que="${que}" aria-label="${texto}: ${esc(n)}">${opciones}</select></label>`;
   for (const { nombre: n, fade, ...puede } of programaciones.luces.filter((l) => editorProg.luces.has(l.nombre))) {
@@ -3665,12 +3692,12 @@ function dibujarOpcionesProg() {
       suyas.push(fila(n, "Queda prendida", "queda", opcionesFade("Siempre")));
       if (apagado) suyas.push(fila(n, "Se apaga", "salida", opcionesFade()));
     }
-    if ((conFade ? puede.color_fade : puede.color) && (editorProg.prender || conFade)) {
+    if (conFade ? puede.color_fade : editorProg.prender && (puede.color || (fade && puede.color_fade))) {
       const c = editorProg.colores[n];
-      suyas.push(fila(n, "Color", "como", `<option value="">${conFade ? "Automático" : "Como estaba"}</option>
+      colores.push(fila(n, `Color de ${esc(n)}`, "como", `<option value="">${conFade ? "Automático" : "Como estaba"}</option>
         <option value="color" ${c ? "selected" : ""}>Elegir</option>`));
       if (c) {
-        suyas.push(`<div class="campos-accion color-luz">
+        colores.push(`<div class="campos-accion color-luz">
           <div class="barras-color"><input type="hidden" data-luz="${esc(n)}" data-que="color" value="${aHex(c.color)}">
             <label class="control"><input type="range" class="tono" data-parte="tono" min="0" max="359" aria-label="Color de ${esc(n)}"></label>
             <label class="control"><input type="range" class="saturacion" data-parte="sat" min="0" max="100" aria-label="Intensidad del color de ${esc(n)}"></label></div>
@@ -3681,12 +3708,13 @@ function dibujarOpcionesProg() {
     if (suyas.length) filas.push(`<h4 class="opciones-de">${esc(n)}</h4>` + suyas.join(""));
   }
   elProg("opciones").innerHTML = filas.join("");
+  elProg("colores").innerHTML = colores.join("");
   elProg("mas").hidden = !filas.length;
   for (const s of document.querySelectorAll("#prog-opciones select")) {
     const { luz: n, que } = s.dataset, a = editorProg.apagados[n] || {};
     if (que !== "como") s.value = String((que === "fade" ? editorProg.fades[n] : que === "queda" ? a.queda : a.fade) || 0);
   }
-  for (const b of document.querySelectorAll("#prog-opciones .barras-color")) ponerColor(b, b.querySelector('[type="hidden"]').value);
+  for (const b of document.querySelectorAll("#prog-colores .barras-color")) ponerColor(b, b.querySelector('[type="hidden"]').value);
 }
 // Las que prenden con fade y después se apagan solas
 function apagadosProg() {
@@ -3723,9 +3751,9 @@ function dibujarCuandoProg() {
     // Al apagar, las que no tienen fade esperan a que termine el último
     if (demas.length && !editorProg.prender) texto += `\n${demas.join(", ")}: ${aHoraMin(hora + Math.max(...Object.values(fades)))}`;
   }
+  if (texto && nombres.some((n) => editorProg.porColor.has(n))) texto = `${POR_COLOR}\n${texto}`;
   elProg("cuando").textContent = texto;
-  const colores = Object.keys(coloresProg()).length;
-  elProg("mas-resumen").textContent = [nombres.length ? "Con fade" : "", colores ? "Con color" : ""].filter(Boolean).join(" · ");
+  elProg("mas-resumen").textContent = nombres.length ? "Con fade" : "";
 }
 
 // p: la programación a editar (null: nueva). pedido: lo que se había elegido, para seguir con eso
@@ -3735,7 +3763,7 @@ function abrirProgramacion(p, pedido = null) {
   Object.assign(editorProg, { id: p ? p.id : null, dias: de ? [...de.dias] : Array(7).fill(true),
                               prender: de ? de.prender : true, luces: new Set(de ? de.luces : []),
                               fades: de ? { ...de.fades } : {}, colores: de ? { ...de.colores } : {},
-                              apagados: de ? { ...de.apagados } : {} });
+                              apagados: de ? { ...de.apagados } : {}, porColor: new Set() });
   elProg("mas").open = false;
   elProg("titulo").textContent = p ? `Programación de las ${p.hora}` : "Nueva programación";
   elProg("hora").value = hora.slice(0, 2);
@@ -4036,7 +4064,10 @@ elProg("campos").addEventListener("click", (e) => {
   const b = e.target.closest("[data-dia], [data-valor], [data-grupo]");
   if (!b) return;
   if (b.dataset.dia !== undefined) editorProg.dias[Number(b.dataset.dia)] = !editorProg.dias[Number(b.dataset.dia)];
-  else if (b.dataset.valor) editorProg.prender = b.dataset.valor === "prender";
+  else if (b.dataset.valor) {
+    editorProg.prender = b.dataset.valor === "prender";
+    if (!editorProg.prender) for (const n of [...editorProg.porColor]) sacarColorProg(n);
+  }
   else {
     const posibles = programaciones.luces.map((l) => l.nombre);
     const g = grupos.find((x) => x.nombre === b.dataset.grupo);
@@ -4050,12 +4081,20 @@ elProg("luces").addEventListener("change", (e) => {
   elProg("error").textContent = "";
   dibujarEditorProg();
 });
-elProg("opciones").addEventListener("input", (e) => {
+// Sin color; y sin el fade, si se había puesto solo por el color
+function sacarColorProg(n) {
+  delete editorProg.colores[n];
+  if (editorProg.porColor.delete(n)) editorProg.fades[n] = 0;
+}
+for (const id of ["opciones", "colores"]) elProg(id).addEventListener("input", (e) => {
   // Las barras de color avisan por su campo oculto
   const campo = e.target.dataset.parte ? e.target.closest(".barras-color").querySelector('[type="hidden"]') : e.target;
   const { luz: n, que } = campo.dataset, valor = campo.value;
   if (que === "fade") {
     editorProg.fades[n] = Number(valor);
+    editorProg.porColor.delete(n); // lo eligió la persona
+    const l = programaciones.luces.find((x) => x.nombre === n);
+    if (!Number(valor) && !l.color) delete editorProg.colores[n]; // de golpe no lleva color
     dibujarOpcionesProg(); // con fade cambia qué se puede elegir
   } else if (que === "queda") {
     if (Number(valor)) editorProg.apagados[n] = { fade: 0, ...editorProg.apagados[n], queda: Number(valor) };
@@ -4067,8 +4106,13 @@ elProg("opciones").addEventListener("input", (e) => {
     editorProg.colores[n] = { ...editorProg.colores[n], brillo: Number(valor) };
     e.target.nextElementSibling.textContent = valor + " %";
   } else {
-    if (valor) editorProg.colores[n] = { color: [255, 140, 40], brillo: 100 };
-    else delete editorProg.colores[n];
+    if (valor) {
+      editorProg.colores[n] = { color: [255, 140, 40], brillo: 100 };
+      if (!editorProg.fades[n] && !programaciones.luces.find((x) => x.nombre === n).color) {
+        editorProg.fades[n] = FADE_POR_COLOR;
+        editorProg.porColor.add(n);
+      }
+    } else sacarColorProg(n);
     dibujarOpcionesProg();
   }
   elProg("error").textContent = "";

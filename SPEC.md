@@ -158,6 +158,7 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - Con fade de prendido se elige cuánto queda prendida («Siempre» o de 5 a 120 min) y cómo se apaga: «De golpe» usa la duración del mismo plan de despertar; con fade crea además un plan de sueño que empieza cuando termina de estar prendida. Si pasa de medianoche no se puede guardar. En las programaciones por grupo es igual, por luz (`apagados`).
 - Color en las Tuya, probado en el Velador el 23/12/2026 con `escribir_color_tuya.py`:
   - Con fade (plan de despertar): anda, salió en el color pedido y de a poco. Habilitado (`TONO_EDITABLE`). En los planes de sueño se usa el mismo formato, pero falta verlo en la luz.
+  - Color sin elegir fade (0.19; probado con luces simuladas, falta el Velador real): al elegir un color, la app usa un plan de despertar con la transición más corta (5 minutos), que termina a la hora elegida. Pide al menos un día y cuenta para el máximo de 4 despertares.
   - Horario común, sin fade: no anda. La nube rechaza `colour_data_v2` (40004002); con `colour_data` lo guarda, pero la luz no toma el color. SmartLife tampoco lo ofrece. La opción no se muestra: prende como estaba. En el Techo, probado el mismo día, tampoco anda: `colour_data` se guarda (como objeto, alterado; como texto, igual), pero prende en otro color. Queda sin color. A probar: una automatización de SmartLife con horario.
 
 ### App para Android

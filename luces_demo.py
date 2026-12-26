@@ -223,8 +223,8 @@ HORARIOS_DEMO = [
     [0xF0, 0, 0, 0, 7, 0, 0, 0x3E, 0x61, 255, 140, 40, 0, 0xF0],
     # 22:30 todos los días: atardecer de 30 minutos, del 100 % al 0 %
     [0xF0, 0, 0, 0, 22, 30, 0, 0xFE, 0xA2, 30, 255, 0, 0, 0xF0],
-    # Una sola vez, 24/12/2026 a las 20:15: blanco cálido al 60 %
-    [0xF0, 26, 12, 24, 20, 15, 0, 0x00, 0x61, 0, 0, 0, 153, 0xF0],
+    # Una sola vez, 24/12/2030 a las 20:15: blanco cálido al 60 %
+    [0xF0, 30, 12, 24, 20, 15, 0, 0x00, 0x61, 0, 0, 0, 153, 0xF0],
     # 01:00 viernes, sábado y domingo: apagar
     [0xF0, 0, 0, 0, 1, 0, 0, 0xE0, 0, 0, 0, 0, 0, 0x0F],
     # Desactivado pero con datos guardados (06:45 de lunes a viernes, verde): flux_led lo

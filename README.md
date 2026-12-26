@@ -50,7 +50,7 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
   apagada. Un horario se puede apagar **solo esta vez** y vuelve solo.
 - **Fade**: en las luces Tuya con planes de sueño y despertar, prender o apagar de a
   poco, de 5 a 120 minutos.
-- **Programación por grupos**: un mismo horario en varias luces a la vez, con fade y
+- **Horarios de varias luces** («Grupos»): un mismo horario en varias luces a la vez, con fade y
   color en las que lo aceptan.
 - **Deshacer** (la flechita o Ctrl+Z): hasta 10 pasos de prender, apagar, brillo,
   color, moods y grupos.
