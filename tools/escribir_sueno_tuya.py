@@ -2,14 +2,14 @@
 lo corre el usuario, no el agente.
 
 Uso (un dato por vez):
-  python escribir_sueno_tuya.py Velador --dato sueno --reenviar-igual
-  python escribir_sueno_tuya.py Velador --dato despertar --reenviar-igual
-  python escribir_sueno_tuya.py Velador --dato sueno --restaurar "ARCHIVO o NOMBRE de una captura"
+  python tools/escribir_sueno_tuya.py Velador --dato sueno --reenviar-igual
+  python tools/escribir_sueno_tuya.py Velador --dato despertar --reenviar-igual
+  python tools/escribir_sueno_tuya.py Velador --dato sueno --restaurar "ARCHIVO o NOMBRE de una captura"
 
-  python escribir_sueno_tuya.py Velador --dato sueno --plan 2 --hora 04:00
+  python tools/escribir_sueno_tuya.py Velador --dato sueno --plan 2 --hora 04:00
 
-  python escribir_sueno_tuya.py Velador --dato despertar --agregar-prueba
-  python escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba
+  python tools/escribir_sueno_tuya.py Velador --dato despertar --agregar-prueba
+  python tools/escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba
 
   --reenviar-igual  manda de vuelta exactamente el valor que tiene hoy el dato, sin cambios.
   --restaurar       manda el valor guardado en una captura de capturas_sueno/.
@@ -233,14 +233,14 @@ def controlar_referencia(dp, valor, referencia):
             raise Freno(f"El valor de la nube no coincide con la captura «{archivo}» (tus planes reales). "
                         "No mando nada. Bytes que difieren (captura → nube):\n" + "\n".join(lineas) +
                         "\nSi el cambio es tuyo (por ejemplo en SmartLife), guardá una captura nueva con "
-                        f"python leer_sueno_tuya.py Velador --guardar \"{referencia}\" y volvé a correr esto.")
+                        f"python tools/leer_sueno_tuya.py Velador --guardar \"{referencia}\" y volvé a correr esto.")
         print(f"Comparado con la captura «{archivo}»: coincide byte a byte.")
         return
     conocidos = lst.leer_conocidos().get(lst.DATOS[dp])
     if not conocidos:
         raise Freno(f"No hay una captura «{referencia}» ni planes de {lst.PLANES[dp]} en conocidos.json para "
                     "comparar, y no quiero escribir sobre un valor que no sé si cambió. Guardá una con: "
-                    f"python leer_sueno_tuya.py Velador --guardar \"{referencia}\" (solo lee) y volvé a correr esto.")
+                    f"python tools/leer_sueno_tuya.py Velador --guardar \"{referencia}\" (solo lee) y volvé a correr esto.")
     cab, tam = lst.FORMA[dp]
     lista = lst.planes(valor, cab, tam) or []
     tipo = lst.PLANES[dp]
@@ -275,7 +275,7 @@ def avisar_si_prueba_activa(dp, b):
     print(raya)
     print(f"Está en el plan {', '.join(map(str, activos))}. Para apagarlo, cualquiera de estas:")
     print("  1. En SmartLife: Velador → despertar → el del domingo 03:33 → apagalo (o borralo).")
-    print("  2. python escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba")
+    print("  2. python tools/escribir_sueno_tuya.py Velador --dato despertar --quitar-prueba")
     print(raya + "\n")
     return True
 
@@ -541,7 +541,7 @@ def enviar(args, luz, id_luz, dp, codigo):
 
     # 4. Envío, una sola vez
     comando = {"commands": [{"code": codigo, "value": base64.b64encode(nuevo).decode()}]}
-    volver = f'python escribir_sueno_tuya.py {luz.nombre} --dato {args.dato} --restaurar "{archivo_antes}"'
+    volver = f'python tools/escribir_sueno_tuya.py {luz.nombre} --dato {args.dato} --restaurar "{archivo_antes}"'
     incierto = False
     try:
         pedir(cliente, f"/v1.0/iot-03/devices/{id_luz}/commands", secretos, "envío", action="POST", post=comando)
@@ -587,7 +587,7 @@ def enviar(args, luz, id_luz, dp, codigo):
         print("Revisá en SmartLife que los planes se vean como esperabas.")
         if args.agregar_prueba:
             print("En SmartLife, en despertar, tendría que aparecer un cuarto plan: domingo, 03:33, apagado.")
-            print(f"Para sacarlo: python escribir_sueno_tuya.py {luz.nombre} --dato despertar --quitar-prueba")
+            print(f"Para sacarlo: python tools/escribir_sueno_tuya.py {luz.nombre} --dato despertar --quitar-prueba")
         print(f"Si algo no está bien, para volver a como estaba: {volver}")
         return SALIDA_OTRO if incierto else SALIDA_OK
     print("Relectura: NO coincide con lo que mandé. Bytes que difieren (mandado → leído):")

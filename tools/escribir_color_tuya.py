@@ -1,10 +1,10 @@
 """Prueba si una luz Tuya acepta COLOR en sus horarios. ESCRIBE EN LA NUBE y PRENDE LA LUZ:
 lo corre el usuario, no el agente.
 
-Uso:  python escribir_color_tuya.py Velador
-      python escribir_color_tuya.py Techo
-      python escribir_color_tuya.py Velador --solo fade     (o --solo horario)
-      python escribir_color_tuya.py Velador --limpiar       (borra lo que haya quedado de prueba)
+Uso:  python tools/escribir_color_tuya.py Velador
+      python tools/escribir_color_tuya.py Techo
+      python tools/escribir_color_tuya.py Velador --solo fade     (o --solo horario)
+      python tools/escribir_color_tuya.py Velador --limpiar       (borra lo que haya quedado de prueba)
 
 Con la luz apagada y sin tocarla. Antes de cada escritura muestra qué manda y pide ENVIAR.
   A. Horario simple: crea «PruebaAppColor» (una sola vez, dentro de unos minutos) que prende
@@ -359,7 +359,7 @@ class PruebaColor(eh.Prueba):
               (f" de las {self.cuando:%H:%M}" if self.cuando else "") + ", que prende la luz.")
         if self.plan_puesto:
             print("Se repite todas las semanas hasta que lo saques.")
-        print(f"Para borrarlo:  python escribir_color_tuya.py {self.nombre_luz} --limpiar")
+        print(f"Para borrarlo:  python tools/escribir_color_tuya.py {self.nombre_luz} --limpiar")
         print("O borralo a mano en SmartLife. Lo tuyo no se tocó.")
         print("=" * 60)
 

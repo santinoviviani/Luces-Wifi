@@ -1,9 +1,9 @@
 """Prueba crear, activar, desactivar, editar y borrar UN horario de prueba de una luz Tuya por
 la nube (Device Timer). ESCRIBE EN LA NUBE: lo corre el usuario, no el agente.
 
-Uso:  python escribir_horarios_tuya.py Velador
-      python escribir_horarios_tuya.py Velador --limpiar      (desactiva y borra el de prueba)
-      python escribir_horarios_tuya.py Velador --zona America/Argentina/Buenos_Aires
+Uso:  python tools/escribir_horarios_tuya.py Velador
+      python tools/escribir_horarios_tuya.py Velador --limpiar      (desactiva y borra el de prueba)
+      python tools/escribir_horarios_tuya.py Velador --zona America/Argentina/Buenos_Aires
 
 Nunca toca un horario que ya existía: solo el que crea, que se llama NOMBRE_PRUEBA.
 Pasos (antes de empezar los muestra todos; antes de cada escritura muestra el pedido y pide
@@ -326,7 +326,7 @@ class Prueba:
         print(f"ATENCIÓN: el horario de prueba «{NOMBRE_PRUEBA}» puede haber quedado en la nube")
         print(f"(Apagar, una sola vez, el {getattr(self, 'fecha_texto', '?')} a las {hora}). Lo último que leí: {estado}.")
         print("Para que no se dispare, desactivalo y borralo:")
-        print(f"  - con este script:  python escribir_horarios_tuya.py {self.nombre_luz} --limpiar")
+        print(f"  - con este script:  python tools/escribir_horarios_tuya.py {self.nombre_luz} --limpiar")
         print(f"  - o a mano en SmartLife: {self.nombre_luz} → Programación → el de las {hora} del "
               f"{getattr(self, 'fecha_texto', '?')} → apagá su interruptor y después borralo.")
         print("Los demás horarios no se tocaron.")

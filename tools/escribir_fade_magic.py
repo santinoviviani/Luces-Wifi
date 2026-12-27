@@ -5,9 +5,9 @@ amanecer ni atardecer (no prendió estando apagada ni cambió estando prendida e
 sin fade; este código queda guardado, sin conectar a la app ni a la pantalla.
 
 Uso:
-  python escribir_fade_magic.py              las 4 pruebas (A, B, C y D), una por vez
-  python escribir_fade_magic.py --prueba B   solo esa (también --prueba BD o --pruebas AC)
-  python escribir_fade_magic.py --limpiar    borra el horario de prueba si quedó (por ejemplo, si se cortó)
+  python tools/escribir_fade_magic.py              las 4 pruebas (A, B, C y D), una por vez
+  python tools/escribir_fade_magic.py --prueba B   solo esa (también --prueba BD o --pruebas AC)
+  python tools/escribir_fade_magic.py --limpiar    borra el horario de prueba si quedó (por ejemplo, si se cortó)
 
 Para qué: saber qué hace el controlador con un atardecer y un amanecer antes de usarlos en la
 programación por grupos. Sobre todo: ¿un atardecer prende la luz si estaba apagada?
@@ -534,7 +534,7 @@ def main(argv=None):
             print(f"\nQuedó un horario de prueba de una vez anterior en el lugar {', '.join(map(str, quedaron))}: "
                   f"{resumen(crudos[quedaron[0] - 1], quedaron[0])}")
             if preguntar("¿Lo limpio ahora, antes de seguir? (s/n): ").strip().lower() != "s":
-                print("No se escribió nada. Para limpiarlo después: python escribir_fade_magic.py --limpiar")
+                print("No se escribió nada. Para limpiarlo después: python tools/escribir_fade_magic.py --limpiar")
                 return 1
             limpiar(cama)
             crudos, reloj, protocolo = leer(cama)
@@ -570,7 +570,7 @@ def main(argv=None):
     if datos is not None and datos["pruebas"] and not datos["pruebas"][-1].get("limpio") \
             and not datos["pruebas"][-1].get("salteada"):
         print("Puede haber quedado el horario de prueba en la Cama. Para borrarlo:\n"
-              "  python escribir_fade_magic.py --limpiar\n"
+              "  python tools/escribir_fade_magic.py --limpiar\n"
               "(Si no se puede, en la app: abrí el horario de prueba en la Cama y tocá Borrar.)")
     if datos is not None and datos["pruebas"]:
         resumen_final(datos)

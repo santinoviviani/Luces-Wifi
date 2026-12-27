@@ -1,5 +1,8 @@
 <h1><img src="web/logo.svg" width="56" align="center" alt=""> Hi-lights</h1>
 
+Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas (Magic Home y
+SmartLife/Tuya), y el comedero de la mascota. Anda en Windows y en Android, sin anuncios.
+
 ### Probala: [Windows (.exe)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.exe) · [Android (.apk)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.apk)
 
 Es un solo archivo: se baja y se abre, sin instalar nada más. Arranca con luces simuladas; para usar
@@ -34,17 +37,22 @@ los dibujos reales de la app.*
 [widget](docs/videos/11-widget.mp4) ·
 [comedero](docs/videos/12-comedero.mp4)
 
-Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas, y el
-comedero de la mascota.
-Anda en Windows y en Android, sin anuncios ni cuentas propias. En casa, prender, apagar y
-cambiar colores va por la red local, directo a cada luz. Los horarios de las Tuya y el comedero
-van por la nube de Tuya, y fuera de casa también las luces Tuya. Las Magic Home, fuera de casa,
-van por la nube de Magic Home si entrás a tu cuenta desde «Mis luces».
-
 ## Por qué existe
 
 Cada marca trae su app (Magic Home, SmartLife/Tuya), con publicidad y sin forma de
-manejar todas juntas. Hi-lights las junta en una sola pantalla.
+manejar todas juntas. Hi-lights las junta en una sola pantalla, sin crear una cuenta nueva.
+
+## Por dónde van las órdenes
+
+| | En casa | Fuera de casa |
+|---|---|---|
+| Luces Tuya | Por la WiFi, directo a la luz | Por la nube de Tuya, con las claves de la guía |
+| Magic Home | Por la WiFi, directo a la luz | Por la nube de Magic Home, si entraste a tu cuenta |
+| Horarios de las Tuya y comedero | Por la nube de Tuya | Por la nube de Tuya |
+| Horarios de la Magic Home | Por la WiFi, directo a la luz | No se puede |
+
+En casa, si una luz no contesta por la WiFi, la app prueba por la nube. Para usar una Magic Home
+afuera: el «+» al lado de «Luces» y «Usar fuera de casa». La contraseña no se guarda.
 
 ## Qué hace hoy
 
@@ -53,7 +61,8 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
   cálido/frío. El brillo se cambia arrastrando la tarjeta hacia los costados.
 - **Grupos**: varias luces con un nombre, que se manejan juntas. Si una no responde,
   las demás siguen y la tarjeta avisa cuál falló.
-- **Moods**: guardan cómo están algunas luces y las vuelven a dejar así con un toque.
+- **Moods**: guardan cómo están algunas luces y las vuelven a dejar así con un toque. Para
+  editar uno, mantenelo apretado (en la compu, también con el clic derecho).
 - **Fondo con los colores de tus luces**: un humo que sale del mood que tocás y acompaña
   cada cambio. Con todo apagado, queda el fondo oscuro.
 - **Horarios**: muestra, crea, edita y borra los horarios que tiene cada luz. Los
@@ -64,8 +73,8 @@ manejar todas juntas. Hi-lights las junta en una sola pantalla.
 - **Horarios de varias luces** («Grupos»): un mismo horario en varias luces a la vez, con fade y
   color en las que lo aceptan.
 - **Comedero** de Tuya: una tarjeta al lado de las luces. Un toque pregunta cuántas porciones
-  servir, la flechita muestra la última comida y la batería, y manteniéndola apretada
-  aparecen las comidas programadas: crear, cambiar, borrar y apagar, también solo esta vez.
+  servir. La flechita muestra la última comida, la batería y «Ver comidas», donde se crean,
+  cambian, borran y apagan las programadas, también solo esta vez.
 - **Vinculadas**: los moods, los grupos, los horarios de varias luces y el orden quedan iguales en la
   compu y el celular.
 - **A tu orden**: las luces y los moods se acomodan manteniéndolos apretados y arrastrando.
@@ -90,18 +99,23 @@ vincular, cada uno guarda los suyos.
   con 3.15) solo para correrla desde el código; el `.exe` no lo necesita.
 - **Para el celular**: Android 8 o más, de 64 bits. Las luces se agregan desde el celular o
   se pasan desde la compu.
-- Las luces y el equipo desde donde se manejan, en la misma red WiFi. Con las claves de la nube
-  (paso 4), las Tuya también se manejan desde afuera.
+- Las luces y el equipo desde donde se manejan, en la misma red WiFi. Fuera de casa,
+  ver [por dónde van las órdenes](#por-dónde-van-las-órdenes).
 
 ## Instalación en la compu
 
+Con el `.exe` no hace falta nada de esto. Para correrla desde el código, con Python 3 y Git:
+
 ```powershell
-pip install flask tinytuya flux_led
+git clone https://github.com/santinoviviani/Luces-Wifi.git
+cd Luces-Wifi
+pip install -r requirements.txt
+python app.py --demo
 ```
 
-`flask` es para el servidor local, `tinytuya` para las luces Tuya y `flux_led` para la
-Magic Home. Para «Pasar al celular» hace falta además `segno` (dibuja el QR);
-el `.exe` ya lo trae.
+El último comando la abre con luces simuladas, para ver que anda. `flask` es para el servidor local,
+`tinytuya` para las luces Tuya, `flux_led` para la Magic Home, `cryptography` para cifrar el vínculo
+con el celular y `segno` para dibujar el QR.
 
 Lo más simple es agregar las luces desde la app: el «+» al lado de «Luces», y «Buscar Magic Home» o
 «Agregar de SmartLife», que guía paso a paso. Los puntos 1 a 4 son la forma a mano; con la guía no hacen falta.
@@ -193,16 +207,17 @@ Las de SmartLife también, con color o solo blancas: la app trae las de la cuent
 puede hacer cada una y guarda sus claves en `luces_tuya.json` (no se sube). Las que no aparecen en la WiFi
 se manejan por internet.
 
-Una luz que otra persona te compartió en SmartLife no aparece en el asistente de tinytuya.
-`python tools/agregar_living.py "Nombre en SmartLife"` la busca y la suma a `devices.json`.
+Si preferís hacerlo a mano: una luz que otra persona te compartió en SmartLife no aparece en el
+asistente de tinytuya. `python tools/agregar_living.py "Nombre en SmartLife"` la suma a `devices.json`.
 
 Conviene reservar en el router una IP fija para cada luz. Si cambia la de una Magic Home, buscar de nuevo
-desde la app la corrige; si es una Tuya, hay que actualizar `devices.json`.
+desde la app la corrige, igual que las de SmartLife que agregaste con la guía. Las que están en
+`devices.json` se actualizan ahí.
 
 ### Con el `.exe`
 
-Los mismos archivos van en `%APPDATA%\LucesWifi\datos` (`devices.json` y `config_local.json`). Sin
-`devices.json` ahí, abre con luces simuladas.
+Los mismos archivos van en `%APPDATA%\LucesWifi\datos` (`devices.json` y `config_local.json`). Si
+agregaste las luces desde la app, ya están ahí. Sin ninguna luz propia, abre con luces simuladas.
 
 ## Uso en la compu
 
@@ -295,33 +310,38 @@ los moods y las programaciones del celular.
 - `respaldos.py`: guarda una copia de los horarios antes de cada cambio.
 - `android/`: la app para Android. `pasar_al_celular.py`: el pase de las luces con el QR.
 - `config_local.example.json`, `tuya_nube.example.json`: modelos con valores falsos.
+- `requirements.txt`: lo que hay que instalar para correrla desde el código.
+- `docs/`: las imágenes y los videos de esta página.
 - `SPEC.md`: qué hace cada parte, qué se decidió y qué falta probar.
-- `tools/`: `leer_*.py`, `agregar_living.py`, `escribir_*.py`, `diagnostico*.py`, `prueba_velador.py`,
-  scripts sueltos de prueba. **Hablan con luces reales o con la nube**, y los `escribir_*` cambian
-  horarios: leé lo que dice cada uno antes de correrlo.
+- `tools/`: `armar_instaladores.py` y los scripts sueltos con los que se investigó cada aparato, que la
+  app no usa. Su [README](tools/README.md) dice qué hace cada uno. **Hablan con luces reales o con la nube.**
 
 ## Seguridad
 
 - **Lo que nunca se sube** (está en el `.gitignore`):
   - `devices.json`, `tinytuya.json`, `tuya-raw.json` y `snapshot.json`: claves, IDs
     e IPs de las luces.
-  - `config_local.json`: la IP de la Magic Home.
+  - `config_local.json`: la IP de la Magic Home. `luces.json` y `luces_tuya.json`: las luces
+    agregadas desde la app, con sus direcciones y claves.
   - `estado_luces.json`, `grupos.json`, `moods.json` (y sus `.bak`) y `orden.json`: no tienen
     claves, pero describen la casa.
   - `respaldos_horarios/` y las carpetas `capturas_*`: horarios de las luces.
   - `.env`, `android/local.properties` y los APK.
-- **Fuera del repo**, en `%APPDATA%\LucesWifi`: `tuya_nube.json` (las claves de la nube)
-  y los horarios pausados y programados.
+- **Fuera del repo**, en `%APPDATA%\LucesWifi`: `tuya_nube.json` (las claves de la nube),
+  `magic_nube.json` (el permiso de Magic Home, no la contraseña), `vinculo.json` (el del celular) y
+  los horarios pausados y programados.
 - **Claves del proyecto de Tuya**: el Access ID y el Access Secret se escriben solo
   en la terminal, cuando los pide el asistente, y en `tuya_nube.json`. Nunca en chats
   ni en el repo. Si se
   filtran, se regeneran en la web de Tuya con **Reset Key**, en
   Authorization > Cloud Authorization.
 - **Solo el propio equipo**: el servidor escucha en `127.0.0.1` (localhost), en un
-  puerto que cambia cada vez. Otro equipo de la red no puede conectarse.
+  puerto que cambia cada vez. Otro equipo de la red no puede conectarse. Hay dos excepciones: mientras
+  se ve el QR de «Pasar al celular», y los avisos entre equipos vinculados, que van firmados.
 - **Solo la ventana de la app**: cada vez que abre, la app genera un código que solo
   conoce su ventana. Sin ese código el servidor no acepta órdenes, así que otra
-  página abierta en el navegador no puede manejar las luces.
+  página abierta en el navegador no puede manejar las luces. La ventana usa solo archivos de la app y
+  ninguna otra página puede mostrarla adentro.
 - **El pase al celular** va cifrado, con una clave nueva cada vez que está solo en el QR.
   Sirve una vez y vence a los 10 minutos. Ese QR da acceso a las luces: no hay que
   compartirlo ni sacarle fotos. En el celular, los datos quedan en la carpeta privada de

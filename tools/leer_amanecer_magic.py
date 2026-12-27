@@ -5,8 +5,8 @@ amanecer ni atardecer (no prendió estando apagada ni cambió estando prendida e
 sin fade; este código queda guardado, sin conectar a la app ni a la pantalla.
 
 Uso:
-  python leer_amanecer_magic.py            se conecta a la Cama y lee (no escribe nada)
-  python leer_amanecer_magic.py --simular  sin red: qué bytes armaría flux_led para un amanecer
+  python tools/leer_amanecer_magic.py            se conecta a la Cama y lee (no escribe nada)
+  python tools/leer_amanecer_magic.py --simular  sin red: qué bytes armaría flux_led para un amanecer
                                            y un atardecer de ejemplo, y los que propone la app
 
 Qué hace al conectarse: lo mismo que la app al abrir el bloque de la Cama (luces_lib.leer_horarios):

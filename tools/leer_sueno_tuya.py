@@ -1,12 +1,12 @@
 """Lee (solo lee) los planes de sueño y despertar de una luz Tuya y los muestra en hexadecimal.
 
 Uso:
-  python leer_sueno_tuya.py [Velador]                     lee y muestra
-  python leer_sueno_tuya.py Velador --guardar "nombre"    además guarda la captura en capturas_sueno/
-  python leer_sueno_tuya.py --comparar "A" "B"            compara dos capturas (sin red)
-  python leer_sueno_tuya.py --prueba                      lista las pruebas (sin red)
-  python leer_sueno_tuya.py Velador --prueba blanco       guarda la captura "antes: blanco" y dice qué hacer
-  python leer_sueno_tuya.py Velador --pedir-reporte       (ver abajo: solo si lo aprobaste)
+  python tools/leer_sueno_tuya.py [Velador]                     lee y muestra
+  python tools/leer_sueno_tuya.py Velador --guardar "nombre"    además guarda la captura en capturas_sueno/
+  python tools/leer_sueno_tuya.py --comparar "A" "B"            compara dos capturas (sin red)
+  python tools/leer_sueno_tuya.py --prueba                      lista las pruebas (sin red)
+  python tools/leer_sueno_tuya.py Velador --prueba blanco       guarda la captura "antes: blanco" y dice qué hacer
+  python tools/leer_sueno_tuya.py Velador --pedir-reporte       (ver abajo: solo si lo aprobaste)
 
 Datos (según la lista de funciones del Velador): 30 rhythm_mode, 31 sleep_mode, 32 wakeup_mode (Raw).
 
@@ -296,7 +296,7 @@ def listar_pruebas():
     print("Pruebas (cada una con un plan de prueba que creás y borrás vos; tus planes reales no se tocan):")
     for clave, (titulo, _, espero) in PRUEBAS.items():
         print(f"  {clave:14s} {titulo}: espero {espero}")
-    print("Uso: python leer_sueno_tuya.py Velador --prueba NOMBRE")
+    print("Uso: python tools/leer_sueno_tuya.py Velador --prueba NOMBRE")
     print("     (primero guarda la captura «antes» y después te dice qué hacer en SmartLife)")
 
 
@@ -311,14 +311,14 @@ def proponer_prueba(clave, ruta_antes):
         print(f"  {n}. {paso}")
     print(f"Qué espero ver: {espero}")
     print("Después:")
-    print(f'  python leer_sueno_tuya.py Velador --guardar "después: {clave}"')
-    print(f'  python leer_sueno_tuya.py --comparar "antes: {clave}" "después: {clave}"')
+    print(f'  python tools/leer_sueno_tuya.py Velador --guardar "después: {clave}"')
+    print(f'  python tools/leer_sueno_tuya.py --comparar "antes: {clave}" "después: {clave}"')
     base = CREA_EL_PLAN.get(clave, clave)
     if base != clave:
         print(f"(Esta prueba usa el plan de prueba que creaste en «{base}».)")
     print("Cuando ya no uses el plan de prueba, borralo y comprobá que todo volvió a como estaba:")
-    print(f'  python leer_sueno_tuya.py Velador --guardar "limpio: {base}"')
-    print(f'  python leer_sueno_tuya.py --comparar "antes: {base}" "limpio: {base}"   (tiene que dar todo igual)')
+    print(f'  python tools/leer_sueno_tuya.py Velador --guardar "limpio: {base}"')
+    print(f'  python tools/leer_sueno_tuya.py --comparar "antes: {base}" "limpio: {base}"   (tiene que dar todo igual)')
 
 
 # ---------- Capturas ----------

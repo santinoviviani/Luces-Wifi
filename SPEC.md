@@ -1,7 +1,13 @@
 # Hi-lights: spec
 
-Resumen al 23/12/2026: anda en Windows y en Android, con luces, grupos, moods, horarios y programaciones. Las
-versiones de abajo quedan como historia: lo que una dice que «no hace» puede estar hecho en otra posterior.
+Resumen al 26/12/2026 (0.34): anda en Windows y en Android, con luces, grupos, moods, horarios, programaciones y el
+comedero, en casa y afuera, y con la compu y el celular vinculados.
+
+**Lo que falta probar con aparatos reales:** una luz solo blanca, y «Solo esta vez» en las comidas del comedero.
+**Lo que falta averiguar:** si el Techo acepta color en los horarios. **Lo que falta hacer:** el iPhone.
+
+Lo de abajo queda como historia, en el orden en que se hizo: si una versión dice que algo «no se hace» o «falta
+probarlo», puede estar hecho y probado después.
 
 ## Qué es
 Una sola app para controlar todos mis controladores de luces wifi, sin anuncios y sin nube si se puede.
@@ -254,7 +260,7 @@ Hecho y probado con la demo; falta probarlo con las luces reales.
 - Leer es un pedido (GET /v1.0/devices/{id}, que además dice si está conectada) y mandar, otro (POST /v1.0/iot-03/devices/{id}/commands). Después de mandar no se relee: por 4 segundos vale lo mandado, porque la nube puede contestar con lo de antes.
 - La Cama se maneja desde afuera desde la 0.33 (ver «La Cama fuera de casa»); sin entrar a la cuenta, su tarjeta dice «Solo en casa». Al volver a la app se prueban de nuevo las que no contestaban.
 - Falta confirmar con las luces reales: que la nube tome el color (va como texto y, si lo rechaza, como objeto) y que deje mandarle al Living, que es de otra cuenta.
-- Próximo: vincular la compu y el celular (moods, grupos y programaciones) por un repositorio privado de GitHub, cifrado; después, la Cama desde afuera.
+- El vínculo entre la compu y el celular se hizo en la 0.27, con una nota secreta de GitHub en vez de un repositorio; la Cama desde afuera, en la 0.33.
 
 ### Living (0.24; anda con el foco real en la compu y en el celular, 26/12/2026)
 - Foco Tuya (dj) de otra cuenta de SmartLife, compartido con la de Tino. No figura en la lista de aparatos propios: sale de GET /v1.0/users/{uid}/devices?from=sharing, que también trae la clave local (`leer_compartidos.py`, 26/12/2026). Mismos datos que el Velador: color, blanco, brillo y planes.

@@ -1,0 +1,5 @@
+flask>=3.1
+tinytuya>=1.21
+flux_led>=1.2
+cryptography>=44.0.1
+segno>=1.6

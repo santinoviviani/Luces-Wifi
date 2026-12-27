@@ -1,7 +1,7 @@
 """Lee (solo lee) los horarios de una luz Tuya por la nube, para confirmar los permisos.
 
-Uso:  python leer_horarios_tuya.py Velador
-      python leer_horarios_tuya.py Techo
+Uso:  python tools/leer_horarios_tuya.py Velador
+      python tools/leer_horarios_tuya.py Techo
 
 Qué hace:
 - Toma las claves de %APPDATA%\\LucesWifi\\tuya_nube.json (modelo: tuya_nube.example.json)
@@ -180,7 +180,7 @@ def mostrar(horarios):
 
 def main():
     if len(sys.argv) != 2:
-        frenar("Uso: python leer_horarios_tuya.py <nombre de la luz>   (por ejemplo: Velador)")
+        frenar("Uso: python tools/leer_horarios_tuya.py <nombre de la luz>   (por ejemplo: Velador)")
     region, access_id, access_secret = leer_claves()
     nombre, id_luz = id_de_luz(sys.argv[1])
     secretos = (access_id, access_secret, id_luz)
