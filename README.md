@@ -1,7 +1,7 @@
 <h1><img src="web/logo.svg" width="56" align="center" alt=""> Hi-lights</h1>
 
 Una sola app para manejar las luces de mi casa, aunque sean de marcas distintas (Magic Home y
-SmartLife/Tuya), y el comedero de la mascota. Anda en Windows y en Android, sin anuncios.
+SmartLife/Tuya), y el comedero de la mascota. Anda en Windows y en Android.
 
 ### Probala: [Windows (.exe)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.exe) · [Android (.apk)](https://github.com/santinoviviani/Luces-Wifi/releases/latest/download/Hi-lights.apk)
 
